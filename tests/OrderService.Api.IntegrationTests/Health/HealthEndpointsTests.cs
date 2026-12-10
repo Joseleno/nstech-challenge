@@ -52,7 +52,9 @@ public sealed class HealthEndpointsTests(ApiFactory factory)
 
     private WebApplicationFactory<Program> CreateFactoryWithUnreachableDatabase() =>
         factory.WithWebHostBuilder(builder =>
-            builder.UseSetting(
-                "ConnectionStrings:OrderService",
-                "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2"));
+            builder
+                .UseSetting(
+                    "ConnectionStrings:OrderService",
+                    "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2")
+                .UseSetting("Database:MigrateOnStartup", "false"));
 }

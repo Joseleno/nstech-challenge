@@ -135,3 +135,60 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Cache de pacotes NuGet: o cache do `setup-dotnet` exige arquivos de lock (`packages.lock.json`), que o projeto não usa.
 
 **Consequências.** Um push que quebra o build ou um teste aparece em vermelho no GitHub, inclusive no pull request. O CI compila com o mesmo SDK e as mesmas regras de análise da máquina local.
+
+## ADR-009: Value objects de moeda e dinheiro, com exceção para valor inválido
+
+**Contexto.** Pedido e produto precisam de moeda e de valor monetário com regras próprias. O projeto usa `Result` para erros esperados, como as regras de negócio do pedido. Já os valores de moeda e de produto chegam ao domínio validados: a moeda do request é conferida na borda, e produtos só são criados pelo seed e pelos testes.
+
+**Decisão.**
+
+- `Currency`: código ISO 4217 com exatamente três letras maiúsculas, conferido na criação.
+- `Money`: valor (`decimal`) não negativo e moeda obrigatória.
+- Os dois são records imutáveis, com construção validada e comparação por valor.
+- `Product.Create` recusa Id vazio, nome em branco, preço ausente e estoque negativo.
+- Valor inválido nesses tipos lança exceção (`ArgumentException`), não `Result`: indica erro de programação, não regra de negócio.
+
+**Alternativas descartadas.**
+
+- `Result` também nos value objects: obrigaria cada chamador a tratar um erro que o fluxo já impede, e criaria códigos de erro que nenhum cliente da API receberia.
+- `record struct`: o valor padrão (`default`) criaria uma moeda sem código, sem passar pela validação.
+- Aceitar a moeda em minúsculas e converter: esconderia um erro de quem chama. O código precisa chegar como o ISO 4217 define.
+
+**Consequências.** Uma `Currency` ou um `Money` que existe é sempre válido, e ninguém precisa revalidá-lo. Uma exceção vinda desses tipos aponta um bug. O `Result` entra com o pedido, para as regras de negócio.
+
+## ADR-010: Produto mapeado com o preço como tipo complexo do EF Core
+
+**Contexto.** O `Product` expõe o preço como `Money`, e a tabela `products` guarda o valor em `unit_price numeric(18,2)` e a moeda em `currency char(3)`. O domínio não referencia o EF Core (ADR-002).
+
+**Decisão.**
+
+- O `Money` é mapeado como tipo complexo (`ComplexProperty`): `Amount` vai para `unit_price`, e `Currency` vai para `currency`, convertida de e para o código ISO.
+- As propriedades do `Product` continuam só de leitura. O mapeamento as declara explicitamente, e o EF grava nos campos por trás delas.
+- Um construtor privado sem parâmetros existe só para o EF, que não consegue passar um tipo complexo pelo construtor.
+- A tabela tem `CHECK (available_quantity >= 0)`, segunda barreira depois da regra do domínio.
+
+**Alternativas descartadas.**
+
+- Guardar valor e moeda em campos separados no `Product` e montar o `Money` numa propriedade calculada: duplica o estado e obriga as consultas a usar os campos internos. Esse caminho fica para o pedido, em que uma única coluna de moeda vale para o pedido e para os itens.
+- Owned type (`OwnsOne`): é um tipo de entidade com chave escondida. O tipo complexo foi criado no EF Core 8 justamente para value objects, que não têm identidade.
+
+**Consequências.** O construtor privado é a única concessão do domínio ao EF. Consultas podem filtrar e projetar pelo preço (`p.UnitPrice.Amount`), traduzido para a coluna.
+
+## ADR-011: Migrations e produtos de exemplo no startup, por configuração
+
+**Contexto.** O enunciado pede migrations aplicadas automaticamente. Produtos de exemplo ajudam a demonstrar a API, mas não podem ir para um ambiente que não os quer.
+
+**Decisão.**
+
+- Um hosted service roda antes de a API aceitar requisições. Ele aplica as migrations se `Database:MigrateOnStartup` estiver ligado e insere os produtos de exemplo se `Database:SeedDemoData` estiver ligado. Os dois ficam desligados por padrão e ligados em Development.
+- Os produtos de exemplo ficam fora das migrations, com Ids fixos e todos em BRL. O seed usa `INSERT ... ON CONFLICT (id) DO NOTHING`: um reinício não desfaz o estoque alterado por pedidos, e várias instâncias subindo juntas não duplicam nem derrubam umas às outras.
+- Se a migration falhar, a API não sobe e o log mostra o motivo.
+
+**Alternativas descartadas.**
+
+- `UseSeeding` e `UseAsyncSeeding` do EF Core: rodam em toda inicialização do banco feita pelo EF (`Migrate`, `EnsureCreated`, `dotnet ef database update`), exigem a mesma lógica em versão síncrona e assíncrona e acoplariam o seed à aplicação das migrations, enquanto aqui o seed tem a própria configuração.
+- Ler os Ids existentes e inserir os que faltam: duas instâncias subindo juntas leem a mesma lista e a segunda falha com chave duplicada. O lock de migrations do EF não cobre o seed.
+- `HasData`: os dados entrariam nas migrations e iriam para qualquer ambiente que as aplicasse.
+- Migrations só por `dotnet ef database update` ou por bundle: dão mais controle num deploy real, mas o enunciado pede migrations automáticas.
+
+**Consequências.** Rodar a API localmente exige o banco no ar antes. Os testes de integração ligam as migrations e deixam o seed desligado: nenhum teste depende dos produtos de exemplo. Os testes do seed usam um banco próprio no mesmo container, inclusive com quatro instâncias subindo ao mesmo tempo. A pasta de migrations é marcada como código gerado no `.editorconfig`, fora da análise de estilo.
