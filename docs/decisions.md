@@ -192,3 +192,23 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Migrations só por `dotnet ef database update` ou por bundle: dão mais controle num deploy real, mas o enunciado pede migrations automáticas.
 
 **Consequências.** Rodar a API localmente exige o banco no ar antes. Os testes de integração ligam as migrations e deixam o seed desligado: nenhum teste depende dos produtos de exemplo. Os testes do seed usam um banco próprio no mesmo container, inclusive com quatro instâncias subindo ao mesmo tempo. A pasta de migrations é marcada como código gerado no `.editorconfig`, fora da análise de estilo.
+
+## ADR-012: Erros em ProblemDetails e logs estruturados com Serilog
+
+**Contexto.** Quem consome a API precisa de um formato único de erro, inclusive para os erros que nascem fora dos controllers (rota inexistente, falta de token, exceção inesperada). Quando um cliente relata um erro, precisa ser possível achar a requisição no log.
+
+**Decisão.**
+
+- Todo erro sai como `ProblemDetails` (RFC 9457). `AddProblemDetails` e `UseStatusCodePages` cobrem os status gerados fora dos controllers. Um `IExceptionHandler` global registra a exceção no log e responde 500, sem stack trace e sem a mensagem interna.
+- O `traceId` do `ProblemDetails` é o trace id W3C (32 caracteres hexadecimais), o mesmo valor do campo `@tr` do log. O padrão do ASP.NET Core devolve o `traceparent` inteiro (`00-<trace>-<span>-00`), que não aparece assim no log.
+- Serilog configurado só no `Program.cs`, com saída JSON compacta no console e uma linha por requisição, com método, caminho, status, duração e trace id. O resto do código usa `ILogger<T>` com `[LoggerMessage]`. Os níveis mínimos ficam na seção `Serilog` do `appsettings.json`.
+- `Serilog.AspNetCore` 10.0.0. A versão 11 traria os pacotes `Microsoft.Extensions.*` da versão 11 para uma aplicação .NET 10.
+
+**Alternativas descartadas.**
+
+- Deixar o log da exceção com o middleware: a partir do .NET 10, ele não registra a exceção que um `IExceptionHandler` tratou. Sem o log no próprio handler, o 500 não deixaria rastro, e um teste cobre isso.
+- Middleware próprio com `try/catch`: repetiria o que o `UseExceptionHandler` já faz, inclusive escolher o formato da resposta pelo `Accept`.
+- `AddJsonConsole` e `UseHttpLogging` do próprio ASP.NET Core: atendem o essencial, mas pedem configuração dos campos e da combinação das linhas. O Serilog, já previsto na stack, entrega a linha por requisição e a saída estruturada com menos configuração.
+- Manter o `traceparent` completo no `ProblemDetails`: quem investiga teria que extrair o trace id antes de buscar no log.
+
+**Consequências.** O `traceId` que o cliente recebe é achado direto no log, junto com a linha da requisição e a da exceção, quando houver. Um cliente que não aceita JSON (`Accept: text/html`) recebe os erros sem corpo como texto simples. Os testes de integração leem os logs por um sink registrado no contêiner de injeção de dependência e acionam a falha por um endpoint que só existe no teste.
