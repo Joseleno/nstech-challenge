@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using OrderService.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 
 namespace OrderService.Api.IntegrationTests.Support;
@@ -10,11 +13,24 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async ValueTask InitializeAsync() => await _database.StartAsync();
 
+    // A database of its own in the same container, for tests that must not leave data in the shared one.
+    public string CreateIsolatedDatabaseConnectionString() =>
+        new NpgsqlConnectionStringBuilder(_database.GetConnectionString()) { Database = $"test_{Guid.NewGuid():N}" }.ConnectionString;
+
+    public async Task<T> WithDbContextAsync<T>(Func<OrderServiceDbContext, Task<T>> action)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<OrderServiceDbContext>();
+
+        return await action(dbContext);
+    }
+
     // "Testing" keeps appsettings.Development.json (which points to localhost) out of the test host.
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         builder
             .UseEnvironment("Testing")
-            .UseSetting("ConnectionStrings:OrderService", _database.GetConnectionString());
+            .UseSetting("ConnectionStrings:OrderService", _database.GetConnectionString())
+            .UseSetting("Database:MigrateOnStartup", "true");
 
     public override async ValueTask DisposeAsync()
     {
