@@ -116,3 +116,22 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Fixture de assembly do xUnit v3, que deixaria as classes rodarem em paralelo: o ganho de tempo é pequeno numa suíte deste tamanho, e os testes de concorrência passariam a disputar o banco com as outras classes.
 
 **Consequências.** `dotnet test` na solução exige o Docker rodando. As classes de integração rodam em série; os testes de concorrência disparam as requisições em paralelo dentro do próprio teste. Como os dados são exclusivos de cada teste, a ordem de execução não importa.
+
+## ADR-008: CI no GitHub Actions a cada push
+
+**Contexto.** Toda mudança entra na `main` por pull request, e o pull request só é mergeado com o build e os testes passando. Os testes de integração precisam de Docker (ADR-007).
+
+**Decisão.**
+
+- Um workflow no GitHub Actions, disparado por push em qualquer branch. O pull request mostra o resultado do último commit da branch.
+- Runner Ubuntu, que já vem com Docker para o Testcontainers.
+- SDK instalado pelo `actions/setup-dotnet` a partir do `global.json`, com a mesma regra da máquina local (ADR-001).
+- Restore, build e testes em Release, com os mesmos avisos tratados como erro do build local.
+- O workflow só tem permissão de leitura, o checkout não deixa a credencial gravada, e um push novo cancela a execução anterior da mesma branch.
+
+**Alternativas descartadas.**
+
+- Disparar também em `pull_request`: cada push numa branch com pull request aberto rodaria o CI duas vezes.
+- Cache de pacotes NuGet: o cache do `setup-dotnet` exige arquivos de lock (`packages.lock.json`), que o projeto não usa.
+
+**Consequências.** Um push que quebra o build ou um teste aparece em vermelho no GitHub, inclusive no pull request. O CI compila com o mesmo SDK e as mesmas regras de análise da máquina local.
