@@ -1,0 +1,9 @@
+# Allow list: the build context gets only what the image build needs.
+*
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src
+**/bin
+**/obj
