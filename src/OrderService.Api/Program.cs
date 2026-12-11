@@ -1,8 +1,12 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using OrderService.Api.Auth;
 using OrderService.Api.ErrorHandling;
 using OrderService.Application.Auth;
+using OrderService.Application.Orders.Commands.PlaceOrder;
+using OrderService.Application.Orders.Queries.GetOrderById;
+using OrderService.Application.Products.Queries.ListProducts;
 using OrderService.Infrastructure;
 using Serilog;
 using Serilog.Formatting.Compact;
@@ -23,10 +27,14 @@ builder.Services.AddProblemDetails(options =>
             Activity.Current?.TraceId.ToHexString() ?? context.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IssueTokenHandler>();
+builder.Services.AddScoped<PlaceOrderHandler>();
+builder.Services.AddScoped<GetOrderByIdHandler>();
+builder.Services.AddScoped<ListProductsHandler>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 

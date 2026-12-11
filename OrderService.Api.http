@@ -1,0 +1,109 @@
+# Order Service walkthrough.
+# Start the stack (docker compose up) or the API (dotnet run), then send the requests from top to bottom:
+# later requests reuse the tokens and the order created by the earlier ones.
+
+@baseUrl = http://localhost:8080
+@aliceId = 01970000-0000-7000-8000-000000000101
+@keyboardId = 01970000-0000-7000-8000-000000000001
+@mouseId = 01970000-0000-7000-8000-000000000002
+@dockId = 01970000-0000-7000-8000-000000000004
+
+### Token for alice, a customer
+# @name alice
+POST {{baseUrl}}/auth/token
+Content-Type: application/json
+
+{
+  "username": "alice",
+  "password": "alice123"
+}
+
+### Token for bob, another customer
+# @name bob
+POST {{baseUrl}}/auth/token
+Content-Type: application/json
+
+{
+  "username": "bob",
+  "password": "bob123"
+}
+
+### Token for the admin
+# @name admin
+POST {{baseUrl}}/auth/token
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+### Demo products, all priced in BRL
+GET {{baseUrl}}/products
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice places an order for the alice customer: 201 with Location
+# @name aliceOrder
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{keyboardId}}", "quantity": 1 },
+    { "productId": "{{mouseId}}", "quantity": 2 }
+  ]
+}
+
+### alice reads the order: 200
+GET {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### bob reads alice's order: 404, as if it did not exist
+GET {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}
+Authorization: Bearer {{bob.response.body.$.accessToken}}
+
+### bob places an order for the alice customer: 403
+POST {{baseUrl}}/orders
+Authorization: Bearer {{bob.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{keyboardId}}", "quantity": 1 }
+  ]
+}
+
+### The admin reads alice's order: 200
+GET {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}
+Authorization: Bearer {{admin.response.body.$.accessToken}}
+
+### More USB-C docks than in stock: 422 with code Stock.Insufficient
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{dockId}}", "quantity": 2 }
+  ]
+}
+
+### Quantity zero: 400 with the field in errors
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{keyboardId}}", "quantity": 0 }
+  ]
+}

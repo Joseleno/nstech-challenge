@@ -6,11 +6,11 @@ namespace OrderService.Api.IntegrationTests.Support;
 
 internal static class AuthenticatedClientExtensions
 {
-    public static HttpClient CreateAuthenticatedClient(this WebApplicationFactory<Program> factory, string role = Roles.Customer)
+    public static HttpClient CreateAuthenticatedClient(this WebApplicationFactory<Program> factory, string role = Roles.Customer, Guid? subject = null)
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", TestTokens.Create(Guid.CreateVersion7(), role));
+            new AuthenticationHeaderValue("Bearer", TestTokens.Create(subject ?? Guid.CreateVersion7(), role));
 
         return client;
     }
