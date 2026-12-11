@@ -170,7 +170,7 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 
 **Alternativas descartadas.**
 
-- Guardar valor e moeda em campos separados no `Product` e montar o `Money` numa propriedade calculada: duplica o estado e obriga as consultas a usar os campos internos. Esse caminho fica para o pedido, em que uma única coluna de moeda vale para o pedido e para os itens.
+- Guardar valor e moeda em campos separados no `Product` e montar o `Money` numa propriedade calculada: duplica o estado e obriga as consultas a usar os campos internos.
 - Owned type (`OwnsOne`): é um tipo de entidade com chave escondida. O tipo complexo foi criado no EF Core 8 justamente para value objects, que não têm identidade.
 
 **Consequências.** O construtor privado é a única concessão do domínio ao EF. Consultas podem filtrar e projetar pelo preço (`p.UnitPrice.Amount`), traduzido para a coluna.
@@ -282,3 +282,50 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Imagem chiseled: menor e sem shell, mas fica fora do escopo.
 
 **Consequências.** `docker compose up` sobe tudo, e `docker compose down -v` apaga os dados. Na primeira subida aparecem um erro do EF Core (a consulta ao histórico de migrations antes de a tabela existir) e dois avisos do Data Protection (chaves guardadas dentro do container, sem criptografia). O Data Protection é registrado pela autenticação e protege cookies, tokens CSRF e TempData, que a API não usa, porque o JWT é validado pela assinatura. As três mensagens são inofensivas e continuam visíveis: nenhuma categoria de log foi silenciada. Os valores do compose servem só para demonstração.
+
+## ADR-016: Agregado do pedido com as regras de criação e as transições de status
+
+**Contexto.** O enunciado define as regras de criação do pedido (itens, quantidades, produtos, moeda, total) e uma máquina de estados com confirmação e cancelamento. Repetir uma operação já feita não pode falhar nem mudar nada.
+
+**Decisão.**
+
+- `Order` é a raiz do agregado, com construtor privado. A criação passa só por `Order.Place`, que devolve `Result<Order>` e aplica, nesta ordem: pelo menos um item, quantidade maior que zero em cada linha, itens repetidos do mesmo produto consolidados, todo produto existe, moeda do produto igual à do pedido, quantidade consolidada dentro do estoque lido naquele momento. A checagem de estoque é antecipada: nada fica reservado, e o estoque só baixa na confirmação.
+- O `Place` recebe os produtos já lidos e decide tudo sem acessar o banco.
+- O Id do pedido (Guid v7) chega pronto ao `Place`, porque a idempotência vai precisar dele antes de o pedido existir. O `CreatedAt` sai em UTC e truncado para microssegundos, a precisão do PostgreSQL, para a resposta da criação ser igual à leitura.
+- O pedido nasce `Placed`. `Draft` fica na enumeração porque o enunciado o lista, mas não existe passo de rascunho.
+- `Confirm()` e `Cancel()` aplicam a máquina de estados e devolvem a transição (de onde, para onde). Repetir a operação devolve a transição sem mudança; confirmar um pedido cancelado devolve `Order.InvalidTransition`. A gravação vai usar essa transição num `UPDATE` condicional (`WHERE status = <de onde>`), porque só o banco protege contra duas requisições simultâneas.
+- O item não tem moeda própria: preço e total da linha são decimais na moeda do pedido. O total do pedido é um `Money`, gravado para a listagem não somar itens. `Money.Add` lança exceção para moedas diferentes, caso que o `Place` já recusou antes com `Order.CurrencyMismatch`.
+- Nenhum arredondamento: o pedido recebe só produto e quantidade, nunca preço, e o preço vem do produto com duas casas.
+
+**Alternativas descartadas.**
+
+- Pedido nascendo `Draft` e passando a `Placed`: um estado e uma chamada a mais sem nenhuma regra própria.
+- Reservar estoque na criação: pedido abandonado prenderia estoque, e a liberação exigiria expiração.
+- `Money` também no item, calculado pela moeda do pedido: o item precisaria de uma navegação de volta para o pedido só para isso.
+- Regras de produto e estoque no handler: ficariam fora dos testes de unidade e espalhariam a regra entre camadas.
+
+**Consequências.** Toda regra de criação e de transição tem teste de unidade, sem banco. O código e o tipo de cada erro também são testados, porque definem o status HTTP e o `code` do `ProblemDetails`.
+
+## ADR-017: Persistência do pedido, separação de comandos e consultas e uma única fronteira de transação
+
+**Contexto.** A Application não pode referenciar o EF Core. As mudanças de status e de estoque vão ser `UPDATE` condicionais, que executam na hora, fora do rastreamento de mudanças, e precisam de uma transação explícita em volta. As leituras de tela não precisam do agregado.
+
+**Decisão.**
+
+- Separação de comandos e consultas (CQRS leve, sem mediator). Os comandos vão passar pelo agregado: `IOrderRepository` só carrega o pedido com os itens e adiciona pedido novo. Consultas passam por `IOrderQueries`, com projeção direta para DTO e sem tracking, e nunca carregam o agregado. É o mesmo banco e o mesmo `DbContext`.
+- O repositório também carrega sem tracking: o status muda em memória, mas quem grava é o `UPDATE` condicional. Com tracking, o `SaveChanges` também gravaria o status, num `UPDATE` sem condição, e duas requisições simultâneas passariam as duas.
+- `ITransactionRunner` é a única fronteira de transação: abre a transação, executa o trabalho e, se ele der certo, chama `SaveChangesAsync` e faz commit. O trabalho devolve `Result`. Sem commit, seja por falha, seja por exceção no trabalho ou no `SaveChangesAsync`, a transação desfaz o banco e o change tracker é limpo, para nada do que falhou ser gravado depois no mesmo escopo. Handlers e repositórios não chamam `SaveChangesAsync`.
+- `IOrderQueries.GetByIdAsync` recebe o `customerId` que restringe a busca, ou nulo para o admin. Pedido de outro cliente volta como não encontrado.
+- `orders` guarda o total e a moeda como tipo complexo do `Money`, como o preço do produto, e o status como texto, com `CHECK` dos valores da enumeração.
+- `order_items` é mapeada como entidade própria do pedido (`OwnsMany`): o item só existe dentro dele e sempre vem junto. A chave é `(order_id, product_id)`, com `CHECK (quantity > 0)`, cascade a partir do pedido e restrict a partir do produto, que não pode ser apagado com pedidos.
+- Os produtos de um pedido são lidos numa única consulta (`WHERE id = ANY(@ids)`), e o pedido por Id, com os itens, também numa só. O total da linha é calculado no DTO, porque no SQL `numeric(18,2)` vezes `numeric(18,2)` sai com quatro casas.
+- Os índices da listagem, `(customer_id, created_at DESC, id DESC)` e `(created_at DESC, id DESC)`, nascem com a tabela, na ordem da paginação.
+
+**Alternativas descartadas.**
+
+- `IUnitOfWork` com `Commit()` ou repositório genérico: o `DbContext` já é a unidade de trabalho.
+- Item como entidade comum, com conjunto próprio no `DbContext`: permitiria ler e alterar item fora do pedido.
+- Responder às leituras carregando o agregado: materializa entidades e mistura o modelo de escrita com o de leitura.
+- Índice por `status`: só entra se o plano de execução da listagem mostrar ganho.
+
+**Consequências.** A Application conhece só as portas. Testes de integração provam que o runner desfaz um `UPDATE` já executado quando o trabalho falha, quando lança exceção e quando o `SaveChanges` falha; que nada disso é gravado por uma chamada seguinte; que um pedido alterado em memória não é gravado; e que o banco recusa status desconhecido, quantidade zero e produto inexistente e cria os índices na ordem da paginação.

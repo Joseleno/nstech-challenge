@@ -38,6 +38,46 @@ public sealed class MoneyTests
     }
 
     [Fact]
+    public void Add_WithSameCurrency_SumsAmounts()
+    {
+        var sum = new Money(10.25m, Brl).Add(new Money(4.75m, Brl));
+
+        sum.ShouldBe(new Money(15m, Brl));
+    }
+
+    [Fact]
+    public void Add_WithDifferentCurrency_ThrowsInvalidOperationException()
+    {
+        var real = new Money(10m, Brl);
+
+        Should.Throw<InvalidOperationException>(() => real.Add(new Money(10m, Usd)));
+    }
+
+    [Fact]
+    public void Add_WithNull_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(() => new Money(10m, Brl).Add(null!));
+    }
+
+    [Fact]
+    public void Multiply_ByQuantity_MultipliesAmountAndKeepsCurrency()
+    {
+        var lineTotal = new Money(349.90m, Brl).Multiply(3);
+
+        lineTotal.ShouldBe(new Money(1049.70m, Brl));
+    }
+
+    [Fact]
+    public void Multiply_ByNegativeQuantity_ThrowsArgumentOutOfRangeExceptionForTheQuantity()
+    {
+        var price = new Money(349.90m, Brl);
+
+        var exception = Should.Throw<ArgumentOutOfRangeException>(() => price.Multiply(-1));
+
+        exception.ParamName.ShouldBe("quantity");
+    }
+
+    [Fact]
     public void Equals_WithSameAmountAndCurrency_ReturnsTrue()
     {
         var first = new Money(10.50m, Brl);
