@@ -18,7 +18,7 @@ public sealed class LoggingTests(ApiFactory factory)
     {
         var sink = new CollectingLogSink();
         await using var app = CreateApp(sink);
-        using var client = app.CreateClient();
+        using var client = app.CreateAuthenticatedClient();
 
         using var response = await client.GetAsync("/unknown-route", TestContext.Current.CancellationToken);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
@@ -35,7 +35,7 @@ public sealed class LoggingTests(ApiFactory factory)
     {
         var sink = new CollectingLogSink();
         await using var app = CreateApp(sink, services => services.AddSingleton<IStartupFilter, ThrowingEndpointStartupFilter>());
-        using var client = app.CreateClient();
+        using var client = app.CreateAuthenticatedClient();
 
         using var response = await client.GetAsync(ThrowingEndpointStartupFilter.Path, TestContext.Current.CancellationToken);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);

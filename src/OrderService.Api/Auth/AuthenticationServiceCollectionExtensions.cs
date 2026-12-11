@@ -1,0 +1,52 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+using OrderService.Application.Abstractions;
+
+namespace OrderService.Api.Auth;
+
+internal static class AuthenticationServiceCollectionExtensions
+{
+    public static IServiceCollection AddJwtAuthentication(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection(JwtOptions.SectionName))
+            .Validate(
+                jwt => !string.IsNullOrWhiteSpace(jwt.Issuer) && !string.IsNullOrWhiteSpace(jwt.Audience),
+                "Jwt:Issuer and Jwt:Audience are required.")
+            .Validate(
+                jwt => Encoding.UTF8.GetByteCount(jwt.SigningKey) >= JwtOptions.MinimumSigningKeyBytes,
+                $"Jwt:SigningKey must have at least {JwtOptions.MinimumSigningKeyBytes} bytes.")
+            .ValidateOnStart();
+
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<JwtOptions>>((bearer, options) =>
+            {
+                var jwt = options.Value;
+
+                bearer.MapInboundClaims = false;
+                bearer.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidIssuer = jwt.Issuer,
+                    ValidAudience = jwt.Audience,
+                    IssuerSigningKey = jwt.CreateSigningKey(),
+                    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+                    NameClaimType = TokenClaims.Subject,
+                    RoleClaimType = TokenClaims.Role,
+                };
+            });
+
+        // Secure by default: a route without [AllowAnonymous] requires a valid token.
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+        var demoUsers = configuration.GetSection(DemoUser.SectionName).Get<DemoUser[]>() ?? [];
+        services.AddSingleton<IUserDirectory>(new ConfigurationUserDirectory(demoUsers));
+        services.AddSingleton<ITokenIssuer, JwtTokenIssuer>();
+
+        return services;
+    }
+}

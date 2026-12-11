@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using OrderService.Api.Auth;
 using OrderService.Api.ErrorHandling;
+using OrderService.Application.Auth;
 using OrderService.Infrastructure;
 using Serilog;
 using Serilog.Formatting.Compact;
@@ -21,6 +23,11 @@ builder.Services.AddProblemDetails(options =>
             Activity.Current?.TraceId.ToHexString() ?? context.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 
+builder.Services.AddControllers();
+builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IssueTokenHandler>();
+
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
@@ -29,7 +36,13 @@ app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready");
+// Called explicitly so they run after the middleware above: otherwise WebApplication adds them
+// right after routing, and a 401 or 403 would leave without ProblemDetails and without a request log.
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 
 await app.RunAsync();

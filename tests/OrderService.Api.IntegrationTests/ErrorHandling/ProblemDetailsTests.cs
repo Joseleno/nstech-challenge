@@ -14,7 +14,7 @@ public sealed class ProblemDetailsTests(ApiFactory factory)
     [Fact]
     public async Task Get_UnknownRoute_ReturnsNotFoundProblemDetailsWithTraceId()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateAuthenticatedClient();
 
         using var response = await client.GetAsync("/unknown-route", TestContext.Current.CancellationToken);
 
@@ -31,7 +31,7 @@ public sealed class ProblemDetailsTests(ApiFactory factory)
     {
         await using var app = factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, ThrowingEndpointStartupFilter>()));
-        using var client = app.CreateClient();
+        using var client = app.CreateAuthenticatedClient();
 
         using var response = await client.GetAsync(ThrowingEndpointStartupFilter.Path, TestContext.Current.CancellationToken);
 

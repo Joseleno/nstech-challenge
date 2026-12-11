@@ -212,3 +212,46 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Manter o `traceparent` completo no `ProblemDetails`: quem investiga teria que extrair o trace id antes de buscar no log.
 
 **Consequências.** O `traceId` que o cliente recebe é achado direto no log, junto com a linha da requisição e a da exceção, quando houver. Um cliente que não aceita JSON (`Accept: text/html`) recebe os erros sem corpo como texto simples. Os testes de integração leem os logs por um sink registrado no contêiner de injeção de dependência e acionam a falha por um endpoint que só existe no teste.
+
+## ADR-013: Result com erro tipado e uma tabela única de erro para status HTTP
+
+**Contexto.** O enunciado separa erro de formato, regra de negócio, conflito, recurso não encontrado e falta de permissão, cada um com o seu status. Erro esperado não deve virar exceção. O login trouxe o primeiro caso: usuário ou senha inválidos.
+
+**Decisão.**
+
+- `Result` e `Result<T>` no domínio, com um `Error` que tem código, mensagem e tipo. Erro esperado volta como `Result`; exceção fica para o inesperado.
+- Tipos de erro: regra (422), conflito (409), não encontrado (404), sem permissão (403) e não autenticado (401). A tradução para status HTTP fica num único lugar da Api, que responde `ProblemDetails` com o `code` do erro.
+- As fábricas ficam na classe não genérica (`Result.Success(valor)`, `Result.Failure<T>(erro)`), o que atende a regra CA1000 sem desligá-la. A CA1716 foi desligada: ela reclama do nome `Error` por ser palavra reservada do Visual Basic, e a solução é só C#.
+- Erro de formato (400) continua com DataAnnotations e o `[ApiController]`, sem passar pelo `Result`.
+
+**Alternativas descartadas.**
+
+- Exceções de negócio traduzidas por um filtro: o fluxo de negócio passaria por exceção, mais caro e invisível na assinatura do método.
+- Biblioteca de `Result`: uma dependência para algo que cabe em três tipos pequenos.
+- `null` no login: resolveria o caso, mas criaria um segundo jeito de sinalizar falha, antes de o pedido chegar.
+- Renomear `Error` para `DomainError`: só para atender uma regra que protege chamadores em Visual Basic.
+
+**Consequências.** A assinatura do handler mostra que ele pode falhar, e o controller só traduz o resultado. A Etapa 2 acrescenta os erros do pedido sem mexer na tradução.
+
+## ADR-014: Autenticação JWT com usuários de demonstração e token exigido por padrão
+
+**Contexto.** O enunciado pede autenticação e autorização básicas com JWT. Não há provedor de identidade.
+
+**Decisão.**
+
+- `POST /auth/token` troca usuário e senha por um JWT HS256 com `sub`, `role`, `iss` e `aud`, válido por 60 minutos. Três usuários de demonstração na configuração, dois clientes com `customerId` fixo e um admin, fazem o papel do provedor de identidade. A senha é comparada em tempo constante.
+- Toda rota exige token por padrão (política de fallback). `/auth/token` e os health checks são marcados como anônimos, e uma rota nova já nasce protegida.
+- `UseAuthentication` e `UseAuthorization` são chamados explicitamente depois do tratamento de erros. Sem isso, o ASP.NET Core os coloca logo após o roteamento, e o 401 sairia sem `ProblemDetails` e sem linha no log de requisição. Um teste cobre isso.
+- A chave de assinatura, com pelo menos 32 bytes, fica fora do `appsettings.json`: Development tem um valor próprio, o compose recebe por variável e os testes definem a sua. Sem chave válida, a API não sobe.
+- A emissão do token fica na Api, junto da validação, com chave, issuer e audience num só lugar. A Application define só as portas (`IUserDirectory` e `ITokenIssuer`) e o handler do login. O design previa a Infrastructure, que precisaria de um pacote de JWT só para isso.
+- `MapInboundClaims = false`, com `sub` e `role` lidos sem renomeação, e só HS256 aceito na validação.
+- O JwtBearer 10.0.16 traz o `Microsoft.Bcl.Cryptography` 10.0.2, afetado pela CVE-2026-128145 (negação de serviço). A versão corrigida, 10.0.16, é fixada por transitive pinning no `Directory.Packages.props`, até o `Microsoft.IdentityModel` passar a trazê-la.
+
+**Alternativas descartadas.**
+
+- `[Authorize]` em cada controller: um controller novo sem o atributo ficaria aberto.
+- Provedor de identidade real e refresh token: o enunciado pede JWT simples.
+- RS256 com par de chaves: compensa quando outro serviço valida o token sem poder emitir; aqui a mesma API emite e valida.
+- Referência direta ao pacote corrigido no csproj: pareceria uma dependência usada pelo código.
+
+**Consequências.** Uma rota inexistente chamada sem token responde 401, e não 404, porque a autorização roda antes de se saber que a rota não existe; com token, responde 404. Os testes emitem tokens por um helper com a chave de teste, e só o teste do `/auth/token` passa pelo endpoint.
