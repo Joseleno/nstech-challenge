@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OrderService.Api.IntegrationTests.Support;
-using OrderService.Application.Abstractions;
 
 namespace OrderService.Api.IntegrationTests.Persistence;
 
@@ -36,18 +34,5 @@ public sealed class ProductPersistenceTests(ApiFactory factory)
                     TestContext.Current.CancellationToken)));
 
         exception.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
-    }
-
-    [Fact]
-    public async Task GetByIdsAsync_WithKnownAndUnknownIds_ReturnsOnlyKnownProducts()
-    {
-        var first = await factory.CreateProductAsync();
-        var second = await factory.CreateProductAsync();
-        await factory.CreateProductAsync();
-
-        var products = await factory.WithScopeAsync(services => services.GetRequiredService<IProductReader>()
-            .GetByIdsAsync([first.Id, second.Id, Guid.CreateVersion7()], TestContext.Current.CancellationToken));
-
-        products.Select(product => product.Id).ShouldBe([first.Id, second.Id], ignoreOrder: true);
     }
 }

@@ -128,7 +128,7 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - SDK instalado pelo `actions/setup-dotnet` a partir do `global.json`, com a mesma regra da máquina local (ADR-001).
 - Restore, build e testes em Release, com os mesmos avisos tratados como erro do build local.
 - O workflow só tem permissão de leitura, o checkout não deixa a credencial gravada, e um push novo cancela a execução anterior da mesma branch, menos na `main`, onde cada merge mantém a sua.
-- Um segundo job sobe o `docker compose`, espera o `/health/ready` e pede um token (ADR-015).
+- Um segundo job sobe o `docker compose`, espera o `/health/ready`, pede um token e lista os produtos com ele (ADR-015).
 
 **Alternativas descartadas.**
 
@@ -272,7 +272,7 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Sem healthcheck no container da API: a imagem `aspnet` não tem `curl`, e instalar um cliente HTTP só para isso aumenta a imagem e a superfície de ataque. Um orquestrador usaria o `/health/live` (ADR-006).
 - `GSS Encryption Mode=Disable` na connection string: o Npgsql 10 tenta criptografia GSS por padrão, e a imagem não tem a biblioteca do Kerberos. O Npgsql segue sem GSS, mas cada subida escreveria um erro fora do formato JSON.
 - O perfil local do `launchSettings.json` usa a mesma porta 8080 e não abre o navegador, para o mesmo arquivo `.http` servir ao compose e ao `dotnet run`.
-- Um segundo job do CI sobe o compose, chama o `/health/ready` e pede um token a cada push.
+- Um segundo job do CI sobe o compose, chama o `/health/ready`, pede um token e confere que `GET /products` traz um produto de exemplo, o que prova as migrations e o seed. Roda a cada push.
 
 **Alternativas descartadas.**
 
@@ -329,3 +329,25 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Índice por `status`: só entra se o plano de execução da listagem mostrar ganho.
 
 **Consequências.** A Application conhece só as portas. Testes de integração provam que o runner desfaz um `UPDATE` já executado quando o trabalho falha, quando lança exceção e quando o `SaveChanges` falha; que nada disso é gravado por uma chamada seguinte; que um pedido alterado em memória não é gravado; e que o banco recusa status desconhecido, quantidade zero e produto inexistente e cria os índices na ordem da paginação.
+
+## ADR-018: API de pedidos com formato na borda, regra no domínio e autorização no handler
+
+**Contexto.** `POST /orders` e `GET /orders/{id}` precisam separar erro de formato (400), regra de negócio (422), falta de permissão (403) e pedido inexistente (404). Um cliente só cria e vê os próprios pedidos; o admin pode tudo.
+
+**Decisão.**
+
+- O controller só traduz: monta o comando com o `Requester` (Id e papel lidos do token), chama o handler e converte o `Result` pela tabela única de status.
+- Formato na borda, com DataAnnotations: Ids obrigatórios e diferentes de `Guid.Empty`, moeda com três letras maiúsculas, quantidade de 1 a 10.000, no máximo 100 itens e nenhum item nulo. A lista vazia passa pela borda e o domínio a recusa com 422 `Order.EmptyItems`, porque "pelo menos um item" é regra de negócio.
+- A autorização fica no handler, decidida pelo `Requester`, o único ponto que diz por quais clientes alguém pode agir. Cliente criando pedido para outro `customerId` recebe 403 `Auth.Forbidden`. Pedido de outro cliente responde 404 `Order.NotFound`, igual a um Id inexistente, para não revelar quais Ids existem.
+- A criação roda no `ITransactionRunner`: lê os produtos numa consulta, gera o Id v7, chama `Order.Place` com a hora do `TimeProvider` e adiciona o pedido. Depois do commit, o corpo do 201 é lido pela mesma consulta do `GET`, para o qual o `Location` aponta, e as duas respostas saem idênticas.
+- O JSON traz enums em texto, valores com duas casas e datas em UTC.
+- `GET /products`, só leitura, segue o caminho das consultas: projeção direta para DTO, sem tracking, ordenada por nome. Traz a moeda ao lado do preço, porque um pedido em outra moeda responde 422.
+
+**Alternativas descartadas.**
+
+- Autorização por atributo ou política na API: a regra depende do `customerId` do payload e do dono do pedido; no handler ela fica junto do caso de uso.
+- 403 para pedido de outro cliente: confirmaria que o Id existe.
+- Montar a resposta da criação a partir do agregado em memória: um segundo mapeamento, que poderia divergir do `GET`.
+- `[MinLength(1)]` nos itens: transformaria uma regra do domínio em erro de formato.
+
+**Consequências.** Testes de integração cobrem cada 400 pelo campo, cada 422 pelo código, o 403, o 404 de pedido alheio, o admin agindo por qualquer cliente, o formato do JSON, a resposta da criação igual à do `GET` e a listagem de produtos. O arquivo `OrderService.Api.http` percorre esses casos com os Ids fixos dos usuários e dos produtos de exemplo.

@@ -47,12 +47,15 @@ jobs:
       - name: Check readiness
         run: curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/health/ready
 
-      - name: Get a token
-        run: >-
-          curl --fail --silent --show-error --request POST http://localhost:8080/auth/token
-          --header "Content-Type: application/json"
-          --data '{"username":"alice","password":"alice123"}'
-          | jq --exit-status '.accessToken | length > 0' > /dev/null
+      # A demo product in the list proves that the migrations ran and the demo data was seeded.
+      - name: List the demo products with a token
+        run: |
+          token=$(curl --fail --silent --show-error --request POST http://localhost:8080/auth/token \
+            --header "Content-Type: application/json" \
+            --data '{"username":"alice","password":"alice123"}' \
+            | jq --raw-output --exit-status '.accessToken')
+          curl --fail --silent --show-error http://localhost:8080/products --header "Authorization: Bearer $token" \
+            | jq --exit-status 'any(.[]; .id == "01970000-0000-7000-8000-000000000001")' > /dev/null
 
       - name: Show logs
         if: failure()
