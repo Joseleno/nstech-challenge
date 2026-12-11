@@ -9,6 +9,8 @@ namespace OrderService.Api.Auth;
 
 internal static class AuthenticationServiceCollectionExtensions
 {
+    private static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
+
     public static IServiceCollection AddJwtAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<JwtOptions>()
@@ -36,6 +38,10 @@ internal static class AuthenticationServiceCollectionExtensions
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     NameClaimType = TokenClaims.Subject,
                     RoleClaimType = TokenClaims.Role,
+
+                    // The API validates only the tokens it issues: 30 seconds covers clock drift between
+                    // instances, where the 5-minute default would keep an expired token valid for longer.
+                    ClockSkew = ClockSkew,
                 };
             });
 

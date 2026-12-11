@@ -18,4 +18,16 @@ public sealed class JwtConfigurationTests(ApiFactory factory)
 
         exception.Message.ShouldContain("Jwt:SigningKey");
     }
+
+    [Theory]
+    [InlineData("Jwt:Issuer")]
+    [InlineData("Jwt:Audience")]
+    public async Task Startup_WithoutIssuerOrAudience_FailsToStart(string setting)
+    {
+        await using var app = factory.WithWebHostBuilder(builder => builder.UseSetting(setting, ""));
+
+        var exception = Should.Throw<OptionsValidationException>(() => app.Services);
+
+        exception.Message.ShouldContain("Jwt:Issuer and Jwt:Audience are required.");
+    }
 }

@@ -17,12 +17,10 @@ public sealed class AuthController(IssueTokenHandler handler) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public ActionResult<TokenResponse> IssueToken(TokenRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
         var result = handler.Handle(new IssueTokenCommand(request.Username, request.Password));
 
         return result.IsSuccess
-            ? new TokenResponse(result.Value.Value, result.Value.ExpiresInSeconds)
+            ? new TokenResponse(result.Value.Token, result.Value.ExpiresInSeconds)
             : this.ProblemFor(result.Error);
     }
 }

@@ -9,9 +9,10 @@ namespace OrderService.Api.IntegrationTests.Support;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    public const string JwtIssuer = "order-service-tests";
+    // Different values, so a token with issuer and audience swapped is caught.
+    public const string JwtIssuer = "order-service-tests-issuer";
 
-    public const string JwtAudience = "order-service-tests";
+    public const string JwtAudience = "order-service-tests-audience";
 
     public const string JwtSigningKey = "signing-key-for-integration-tests-only-0123456789";
 

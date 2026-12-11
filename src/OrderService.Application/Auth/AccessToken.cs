@@ -1,3 +1,3 @@
 namespace OrderService.Application.Auth;
 
-public sealed record AccessToken(string Value, int ExpiresInSeconds);
+public sealed record AccessToken(string Token, int ExpiresInSeconds);

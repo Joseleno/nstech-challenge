@@ -23,7 +23,12 @@ public class Result
         return new Result(error);
     }
 
-    public static Result<T> Success<T>(T value) => new(value, null);
+    public static Result<T> Success<T>(T value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        return new Result<T>(value, null);
+    }
 
     public static Result<T> Failure<T>(Error error)
     {

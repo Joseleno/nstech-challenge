@@ -34,6 +34,12 @@ public sealed class ResultTests
     }
 
     [Fact]
+    public void Success_WithNullValue_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(() => Result.Success<string>(null!));
+    }
+
+    [Fact]
     public void Failure_WithValueType_KeepsError()
     {
         var result = Result.Failure<int>(SomeError);

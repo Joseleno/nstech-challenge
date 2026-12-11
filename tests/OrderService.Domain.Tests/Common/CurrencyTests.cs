@@ -19,6 +19,7 @@ public sealed class CurrencyTests
     [InlineData("brl")]
     [InlineData("B1L")]
     [InlineData("BR ")]
+    [InlineData("ÁBC")]
     public void From_WithInvalidCode_ThrowsArgumentException(string code)
     {
         Should.Throw<ArgumentException>(() => Currency.From(code));

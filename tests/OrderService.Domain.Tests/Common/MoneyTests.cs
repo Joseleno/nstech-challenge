@@ -17,6 +17,15 @@ public sealed class MoneyTests
     }
 
     [Fact]
+    public void Constructor_WithPositiveAmount_KeepsAmountAndCurrency()
+    {
+        var money = new Money(10.50m, Brl);
+
+        money.Amount.ShouldBe(10.50m);
+        money.Currency.ShouldBe(Brl);
+    }
+
+    [Fact]
     public void Constructor_WithNegativeAmount_ThrowsArgumentOutOfRangeException()
     {
         Should.Throw<ArgumentOutOfRangeException>(() => new Money(-0.01m, Brl));
@@ -35,6 +44,15 @@ public sealed class MoneyTests
         var second = new Money(10.50m, Brl);
 
         first.ShouldBe(second);
+    }
+
+    [Fact]
+    public void Equals_WithDifferentAmountAndSameCurrency_ReturnsFalse()
+    {
+        var ten = new Money(10m, Brl);
+        var eleven = new Money(11m, Brl);
+
+        ten.ShouldNotBe(eleven);
     }
 
     [Fact]
