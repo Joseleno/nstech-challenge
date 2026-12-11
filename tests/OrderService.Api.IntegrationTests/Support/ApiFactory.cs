@@ -9,6 +9,12 @@ namespace OrderService.Api.IntegrationTests.Support;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    public const string JwtIssuer = "order-service-tests";
+
+    public const string JwtAudience = "order-service-tests";
+
+    public const string JwtSigningKey = "signing-key-for-integration-tests-only-0123456789";
+
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
     public async ValueTask InitializeAsync() => await _database.StartAsync();
@@ -30,7 +36,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder
             .UseEnvironment("Testing")
             .UseSetting("ConnectionStrings:OrderService", _database.GetConnectionString())
-            .UseSetting("Database:MigrateOnStartup", "true");
+            .UseSetting("Database:MigrateOnStartup", "true")
+            .UseSetting("Jwt:Issuer", JwtIssuer)
+            .UseSetting("Jwt:Audience", JwtAudience)
+            .UseSetting("Jwt:SigningKey", JwtSigningKey);
 
     public override async ValueTask DisposeAsync()
     {

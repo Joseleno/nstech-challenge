@@ -16,6 +16,9 @@ dotnet_diagnostic.IDE0161.severity = warning
 csharp_using_directive_placement = outside_namespace
 dotnet_sort_system_directives_first = true
 
+# CA1716 protects Visual Basic callers from names such as Error; this solution is C# only.
+dotnet_diagnostic.CA1716.severity = none
+
 # Test names follow Method_Scenario_ExpectedResult.
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
