@@ -1,12 +1,12 @@
 {
   "profiles": {
-    "OrderService.Api": {
+    "http": {
       "commandName": "Project",
-      "launchBrowser": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:8080",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
-      },
-      "applicationUrl": "https://localhost:65014;http://localhost:65015"
+      }
     }
   }
 }

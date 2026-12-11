@@ -255,3 +255,27 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Referência direta ao pacote corrigido no csproj: pareceria uma dependência usada pelo código.
 
 **Consequências.** Uma rota inexistente chamada sem token responde 401, e não 404, porque a autorização roda antes de se saber que a rota não existe; com token, responde 404. Os testes emitem tokens por um helper com a chave de teste, e só o teste do `/auth/token` passa pelo endpoint.
+
+## ADR-015: Docker e compose para subir tudo com um comando
+
+**Contexto.** Quem clona o repositório precisa subir a API e o banco sem passo manual e sem criar arquivo. A API também precisa rodar fora do Docker, com o banco no container.
+
+**Decisão.**
+
+- `Dockerfile` em dois estágios: o SDK do .NET 10 compila e publica; a imagem final é a `aspnet:10.0`, roda com o usuário sem root que ela já traz (`app`, UID 1654) e escuta na porta 8080, a padrão da imagem. O restore vem antes da cópia do código, para a camada ser reaproveitada enquanto as dependências não mudam.
+- `.dockerignore` como lista de permissão: o contexto do build recebe só o que o build usa.
+- `docker-compose.yml`: o `db` usa `postgres:17-alpine` com volume nomeado; a `api` sobe depois de o banco ficar saudável (`depends_on` com `service_healthy`), em Production, com a configuração por variáveis de ambiente: connection string, migrations e produtos de exemplo ligados e a chave JWT com valor padrão de demonstração, que `JWT_KEY` sobrescreve. Nenhum `.env` é obrigatório.
+- O healthcheck do banco usa TCP (`pg_isready -h 127.0.0.1`). Ao criar um banco novo, a imagem do PostgreSQL roda um servidor temporário só no socket local; a checagem pelo socket diria que o banco está pronto antes da hora, e a API cairia ao aplicar a migration nesse intervalo.
+- Sem healthcheck no container da API: a imagem `aspnet` não tem `curl`, e instalar um cliente HTTP só para isso aumenta a imagem e a superfície de ataque. Um orquestrador usaria o `/health/live` (ADR-006).
+- `GSS Encryption Mode=Disable` na connection string: o Npgsql 10 tenta criptografia GSS por padrão, e a imagem não tem a biblioteca do Kerberos. O Npgsql segue sem GSS, mas cada subida escreveria um erro fora do formato JSON.
+- O perfil local do `launchSettings.json` usa a mesma porta 8080 e não abre o navegador, para o mesmo arquivo `.http` servir ao compose e ao `dotnet run`.
+- Um segundo job do CI sobe o compose, chama o `/health/ready` e pede um token a cada push.
+
+**Alternativas descartadas.**
+
+- Container em Development: carregaria a chave de desenvolvimento e esconderia diferenças de Production.
+- `.env` com os segredos: um arquivo a mais para criar antes da primeira execução.
+- Retry de conexão na subida da API: o `service_healthy` resolve a ordem sem código.
+- Imagem chiseled: menor e sem shell, mas fica fora do escopo.
+
+**Consequências.** `docker compose up` sobe tudo, e `docker compose down -v` apaga os dados. Na primeira subida aparecem um erro do EF Core (a consulta ao histórico de migrations antes de a tabela existir) e dois avisos do Data Protection (chaves guardadas dentro do container, sem criptografia). O Data Protection é registrado pela autenticação e protege cookies, tokens CSRF e TempData, que a API não usa, porque o JWT é validado pela assinatura. As três mensagens são inofensivas e continuam visíveis: nenhuma categoria de log foi silenciada. Os valores do compose servem só para demonstração.

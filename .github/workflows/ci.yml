@@ -29,3 +29,34 @@ jobs:
       - run: dotnet build --configuration Release --no-restore
 
       - run: dotnet test --configuration Release --no-build
+
+  compose-smoke:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Start the stack
+        run: docker compose up --build --detach --wait
+
+      - name: Check readiness
+        run: curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8080/health/ready
+
+      - name: Get a token
+        run: >-
+          curl --fail --silent --show-error --request POST http://localhost:8080/auth/token
+          --header "Content-Type: application/json"
+          --data '{"username":"alice","password":"alice123"}'
+          | jq --exit-status '.accessToken | length > 0' > /dev/null
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
