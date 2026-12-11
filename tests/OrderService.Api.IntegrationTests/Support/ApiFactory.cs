@@ -24,13 +24,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string CreateIsolatedDatabaseConnectionString() =>
         new NpgsqlConnectionStringBuilder(_database.GetConnectionString()) { Database = $"test_{Guid.NewGuid():N}" }.ConnectionString;
 
-    public async Task<T> WithDbContextAsync<T>(Func<OrderServiceDbContext, Task<T>> action)
+    // One scope per call, like one request: each call gets its own DbContext.
+    public async Task<T> WithScopeAsync<T>(Func<IServiceProvider, Task<T>> action)
     {
         await using var scope = Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<OrderServiceDbContext>();
 
-        return await action(dbContext);
+        return await action(scope.ServiceProvider);
     }
+
+    public Task<T> WithDbContextAsync<T>(Func<OrderServiceDbContext, Task<T>> action) =>
+        WithScopeAsync(services => action(services.GetRequiredService<OrderServiceDbContext>()));
 
     // "Testing" keeps appsettings.Development.json (which points to localhost) out of the test host.
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>

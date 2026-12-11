@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OrderService.Api.IntegrationTests.Support;
-using OrderService.Domain.Common;
-using OrderService.Domain.Products;
+using OrderService.Application.Abstractions;
 
 namespace OrderService.Api.IntegrationTests.Persistence;
 
@@ -12,7 +12,7 @@ public sealed class ProductPersistenceTests(ApiFactory factory)
     [Fact]
     public async Task SaveChanges_WithNewProduct_PersistsAllValues()
     {
-        var product = await CreateProductAsync(name: "Keyboard", unitPrice: 349.95m, availableQuantity: 7);
+        var product = await factory.CreateProductAsync(price: 349.95m, stock: 7, name: "Keyboard");
 
         var loaded = await factory.WithDbContextAsync(db =>
             db.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id, TestContext.Current.CancellationToken));
@@ -26,7 +26,7 @@ public sealed class ProductPersistenceTests(ApiFactory factory)
     [Fact]
     public async Task ExecuteUpdate_TakingStockBelowZero_IsRejectedByDatabase()
     {
-        var product = await CreateProductAsync(availableQuantity: 0);
+        var product = await factory.CreateProductAsync(stock: 0);
 
         var exception = await Should.ThrowAsync<PostgresException>(() =>
             factory.WithDbContextAsync(db => db.Products
@@ -38,16 +38,16 @@ public sealed class ProductPersistenceTests(ApiFactory factory)
         exception.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
     }
 
-    private async Task<Product> CreateProductAsync(string name = "Keyboard", decimal unitPrice = 10m, int availableQuantity = 10)
+    [Fact]
+    public async Task GetByIdsAsync_WithKnownAndUnknownIds_ReturnsOnlyKnownProducts()
     {
-        var product = Product.Create(Guid.CreateVersion7(), name, new Money(unitPrice, Currency.From("BRL")), availableQuantity);
+        var first = await factory.CreateProductAsync();
+        var second = await factory.CreateProductAsync();
+        await factory.CreateProductAsync();
 
-        await factory.WithDbContextAsync(db =>
-        {
-            db.Products.Add(product);
-            return db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        });
+        var products = await factory.WithScopeAsync(services => services.GetRequiredService<IProductReader>()
+            .GetByIdsAsync([first.Id, second.Id, Guid.CreateVersion7()], TestContext.Current.CancellationToken));
 
-        return product;
+        products.Select(product => product.Id).ShouldBe([first.Id, second.Id], ignoreOrder: true);
     }
 }

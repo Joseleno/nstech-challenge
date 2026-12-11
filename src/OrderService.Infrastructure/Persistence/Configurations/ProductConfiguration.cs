@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using OrderService.Domain.Common;
 using OrderService.Domain.Products;
 
 namespace OrderService.Infrastructure.Persistence.Configurations;
@@ -28,7 +27,7 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
             money.Property(m => m.Currency)
                 .HasColumnName("currency")
                 .HasColumnType("char(3)")
-                .HasConversion(currency => currency.Code, code => Currency.From(code));
+                .HasConversion<CurrencyConverter>();
         });
     }
 }

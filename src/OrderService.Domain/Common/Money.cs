@@ -14,4 +14,23 @@ public sealed record Money
     public decimal Amount { get; }
 
     public Currency Currency { get; }
+
+    public Money Add(Money other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+
+        if (other.Currency != Currency)
+        {
+            throw new InvalidOperationException($"Cannot add {other.Currency.Code} to {Currency.Code}.");
+        }
+
+        return new Money(Amount + other.Amount, Currency);
+    }
+
+    public Money Multiply(int quantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(quantity);
+
+        return new Money(Amount * quantity, Currency);
+    }
 }
