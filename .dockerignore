@@ -7,3 +7,4 @@
 !src
 **/bin
 **/obj
+**/appsettings.Development.json

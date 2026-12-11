@@ -7,8 +7,9 @@ services:
       POSTGRES_DB: order_service
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+    # Published on 127.0.0.1 only, like the API: the password and the signing key are public defaults.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +26,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       # Npgsql 10 tries GSS encryption by default; the image has no Kerberos library, so it is turned off.

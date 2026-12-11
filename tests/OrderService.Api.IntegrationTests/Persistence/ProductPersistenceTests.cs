@@ -18,7 +18,8 @@ public sealed class ProductPersistenceTests(ApiFactory factory)
             db.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id, TestContext.Current.CancellationToken));
 
         loaded.Name.ShouldBe("Keyboard");
-        loaded.UnitPrice.ShouldBe(new Money(349.95m, Currency.From("BRL")));
+        loaded.UnitPrice.Amount.ShouldBe(349.95m);
+        loaded.UnitPrice.Currency.Code.ShouldBe("BRL");
         loaded.AvailableQuantity.ShouldBe(7);
     }
 

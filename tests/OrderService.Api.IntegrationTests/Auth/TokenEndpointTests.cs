@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using OrderService.Api.IntegrationTests.Support;
 using OrderService.Application.Auth;
 
@@ -25,11 +27,27 @@ public sealed class TokenEndpointTests(ApiFactory factory)
         body.ShouldNotBeNull();
         body.ExpiresIn.ShouldBe(3600);
         var token = new JsonWebToken(body.AccessToken);
+        token.Alg.ShouldBe(SecurityAlgorithms.HmacSha256);
         token.Subject.ShouldBe(subject);
         token.GetClaim("role").Value.ShouldBe(role);
         token.Issuer.ShouldBe(ApiFactory.JwtIssuer);
         token.Audiences.ShouldBe([ApiFactory.JwtAudience]);
         (token.ValidTo - token.IssuedAt).ShouldBe(TimeSpan.FromMinutes(60));
+    }
+
+    // The other tests build tokens with a helper; this one proves the API accepts the token it issues.
+    [Fact]
+    public async Task PostToken_ReturnedToken_IsAcceptedByTheApi()
+    {
+        using var client = factory.CreateClient();
+        using var tokenResponse = await client.PostAsJsonAsync("/auth/token", new { username = "alice", password = "alice123" }, TestContext.Current.CancellationToken);
+        var body = await tokenResponse.Content.ReadFromJsonAsync<TokenBody>(TestContext.Current.CancellationToken);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.ShouldNotBeNull().AccessToken);
+
+        using var response = await client.GetAsync("/unknown-route", TestContext.Current.CancellationToken);
+
+        // 404 and not 401: the token passed authentication and only the route is missing.
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Theory]
@@ -56,8 +74,9 @@ public sealed class TokenEndpointTests(ApiFactory factory)
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/problem+json");
-        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
-        problem.ShouldNotBeNull().TraceId().ShouldNotBeNull().ShouldMatch("^[0-9a-f]{32}$");
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(TestContext.Current.CancellationToken);
+        problem.ShouldNotBeNull().Errors.ShouldContainKey("Password");
+        problem.TraceId().ShouldNotBeNull().ShouldMatch("^[0-9a-f]{32}$");
     }
 
     private sealed record TokenBody(string AccessToken, int ExpiresIn);

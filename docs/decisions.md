@@ -127,14 +127,15 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - Runner Ubuntu, que já vem com Docker para o Testcontainers.
 - SDK instalado pelo `actions/setup-dotnet` a partir do `global.json`, com a mesma regra da máquina local (ADR-001).
 - Restore, build e testes em Release, com os mesmos avisos tratados como erro do build local.
-- O workflow só tem permissão de leitura, o checkout não deixa a credencial gravada, e um push novo cancela a execução anterior da mesma branch.
+- O workflow só tem permissão de leitura, o checkout não deixa a credencial gravada, e um push novo cancela a execução anterior da mesma branch, menos na `main`, onde cada merge mantém a sua.
+- Um segundo job sobe o `docker compose`, espera o `/health/ready` e pede um token (ADR-015).
 
 **Alternativas descartadas.**
 
 - Disparar também em `pull_request`: cada push numa branch com pull request aberto rodaria o CI duas vezes.
 - Cache de pacotes NuGet: o cache do `setup-dotnet` exige arquivos de lock (`packages.lock.json`), que o projeto não usa.
 
-**Consequências.** Um push que quebra o build ou um teste aparece em vermelho no GitHub, inclusive no pull request. O CI compila com o mesmo SDK e as mesmas regras de análise da máquina local.
+**Consequências.** Um push que quebra o build, um teste ou a subida pelo compose aparece em vermelho no GitHub, inclusive no pull request. O CI compila com o mesmo SDK e as mesmas regras de análise da máquina local.
 
 ## ADR-009: Value objects de moeda e dinheiro, com exceção para valor inválido
 
@@ -221,7 +222,7 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 
 - `Result` e `Result<T>` no domínio, com um `Error` que tem código, mensagem e tipo. Erro esperado volta como `Result`; exceção fica para o inesperado.
 - Tipos de erro: regra (422), conflito (409), não encontrado (404), sem permissão (403) e não autenticado (401). A tradução para status HTTP fica num único lugar da Api, que responde `ProblemDetails` com o `code` do erro.
-- As fábricas ficam na classe não genérica (`Result.Success(valor)`, `Result.Failure<T>(erro)`), o que atende a regra CA1000 sem desligá-la. A CA1716 foi desligada: ela reclama do nome `Error` por ser palavra reservada do Visual Basic, e a solução é só C#.
+- As fábricas ficam na classe não genérica (`Result.Success(valor)`, `Result.Failure<T>(erro)`), o que atende a regra CA1000 sem desligá-la. Sucesso sem valor (`null`) e falha sem erro são recusados na criação. A CA1716 foi desligada: ela reclama do nome `Error` por ser palavra reservada do Visual Basic, e a solução é só C#.
 - Erro de formato (400) continua com DataAnnotations e o `[ApiController]`, sem passar pelo `Result`.
 
 **Alternativas descartadas.**
@@ -231,7 +232,7 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 - `null` no login: resolveria o caso, mas criaria um segundo jeito de sinalizar falha, antes de o pedido chegar.
 - Renomear `Error` para `DomainError`: só para atender uma regra que protege chamadores em Visual Basic.
 
-**Consequências.** A assinatura do handler mostra que ele pode falhar, e o controller só traduz o resultado. A Etapa 2 acrescenta os erros do pedido sem mexer na tradução.
+**Consequências.** A assinatura do handler mostra que ele pode falhar, e o controller só traduz o resultado. Os erros do pedido entram sem mexer na tradução.
 
 ## ADR-014: Autenticação JWT com usuários de demonstração e token exigido por padrão
 
@@ -239,22 +240,24 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 
 **Decisão.**
 
-- `POST /auth/token` troca usuário e senha por um JWT HS256 com `sub`, `role`, `iss` e `aud`, válido por 60 minutos. Três usuários de demonstração na configuração, dois clientes com `customerId` fixo e um admin, fazem o papel do provedor de identidade. A senha é comparada em tempo constante.
+- `POST /auth/token` troca usuário e senha por um JWT HS256 com `sub`, `role`, `iss` e `aud`, válido por 60 minutos. Três usuários de demonstração na configuração, dois clientes com `customerId` fixo e um admin, fazem o papel do provedor de identidade. A senha é comparada em tempo constante, sobre hashes SHA-256 de tamanho fixo, e a comparação acontece mesmo quando o usuário não existe: nem o tempo de resposta nem o tamanho da senha revelam se um usuário existe.
 - Toda rota exige token por padrão (política de fallback). `/auth/token` e os health checks são marcados como anônimos, e uma rota nova já nasce protegida.
 - `UseAuthentication` e `UseAuthorization` são chamados explicitamente depois do tratamento de erros. Sem isso, o ASP.NET Core os coloca logo após o roteamento, e o 401 sairia sem `ProblemDetails` e sem linha no log de requisição. Um teste cobre isso.
-- A chave de assinatura, com pelo menos 32 bytes, fica fora do `appsettings.json`: Development tem um valor próprio, o compose recebe por variável e os testes definem a sua. Sem chave válida, a API não sobe.
-- A emissão do token fica na Api, junto da validação, com chave, issuer e audience num só lugar. A Application define só as portas (`IUserDirectory` e `ITokenIssuer`) e o handler do login. O design previa a Infrastructure, que precisaria de um pacote de JWT só para isso.
+- A chave de assinatura, com pelo menos 32 bytes, fica fora do `appsettings.json`: Development tem um valor próprio, o compose recebe por variável e os testes definem a sua. Sem issuer, audience ou chave válida, a API não sobe.
+- A emissão do token fica na Api, junto da validação, com chave, issuer e audience num só lugar. A Application define só as portas (`IUserDirectory` e `ITokenIssuer`) e o handler do login.
 - `MapInboundClaims = false`, com `sub` e `role` lidos sem renomeação, e só HS256 aceito na validação.
+- Tolerância de relógio de 30 segundos, no lugar dos 5 minutos padrão: a API valida só os tokens que ela emite, e um token vencido deixa de valer quase na hora.
 - O JwtBearer 10.0.16 traz o `Microsoft.Bcl.Cryptography` 10.0.2, afetado pela CVE-2026-128145 (negação de serviço). A versão corrigida, 10.0.16, é fixada por transitive pinning no `Directory.Packages.props`, até o `Microsoft.IdentityModel` passar a trazê-la.
 
 **Alternativas descartadas.**
 
 - `[Authorize]` em cada controller: um controller novo sem o atributo ficaria aberto.
 - Provedor de identidade real e refresh token: o enunciado pede JWT simples.
+- Emissão do token na Infrastructure: o projeto precisaria do pacote de JWT só para isso, e a chave ficaria em dois lugares.
 - RS256 com par de chaves: compensa quando outro serviço valida o token sem poder emitir; aqui a mesma API emite e valida.
 - Referência direta ao pacote corrigido no csproj: pareceria uma dependência usada pelo código.
 
-**Consequências.** Uma rota inexistente chamada sem token responde 401, e não 404, porque a autorização roda antes de se saber que a rota não existe; com token, responde 404. Os testes emitem tokens por um helper com a chave de teste, e só o teste do `/auth/token` passa pelo endpoint.
+**Consequências.** Uma rota inexistente chamada sem token responde 401, e não 404, porque a autorização roda antes de se saber que a rota não existe; com token, responde 404. Os testes emitem tokens por um helper com a chave de teste, e só os testes do `/auth/token` passam pelo endpoint, inclusive um que usa o token emitido numa rota protegida. Tokens de outro issuer, de outra audiência, com outro algoritmo ou sem assinatura são recusados, cada caso com o seu teste.
 
 ## ADR-015: Docker e compose para subir tudo com um comando
 
@@ -263,8 +266,8 @@ Registro das decisões do projeto no formato ADR. Cada registro traz o contexto,
 **Decisão.**
 
 - `Dockerfile` em dois estágios: o SDK do .NET 10 compila e publica; a imagem final é a `aspnet:10.0`, roda com o usuário sem root que ela já traz (`app`, UID 1654) e escuta na porta 8080, a padrão da imagem. O restore vem antes da cópia do código, para a camada ser reaproveitada enquanto as dependências não mudam.
-- `.dockerignore` como lista de permissão: o contexto do build recebe só o que o build usa.
-- `docker-compose.yml`: o `db` usa `postgres:17-alpine` com volume nomeado; a `api` sobe depois de o banco ficar saudável (`depends_on` com `service_healthy`), em Production, com a configuração por variáveis de ambiente: connection string, migrations e produtos de exemplo ligados e a chave JWT com valor padrão de demonstração, que `JWT_KEY` sobrescreve. Nenhum `.env` é obrigatório.
+- `.dockerignore` como lista de permissão: o contexto do build recebe só o que o build usa. O `appsettings.Development.json` fica de fora, e a chave de desenvolvimento não entra na imagem.
+- `docker-compose.yml`: o `db` usa `postgres:17-alpine` com volume nomeado; a `api` sobe depois de o banco ficar saudável (`depends_on` com `service_healthy`), em Production, com a configuração por variáveis de ambiente: connection string, migrations e produtos de exemplo ligados e a chave JWT com valor padrão de demonstração, que `JWT_KEY` sobrescreve. Nenhum `.env` é obrigatório. As portas do banco e da API são publicadas só em `127.0.0.1`, porque a senha do banco e a chave padrão estão no repositório.
 - O healthcheck do banco usa TCP (`pg_isready -h 127.0.0.1`). Ao criar um banco novo, a imagem do PostgreSQL roda um servidor temporário só no socket local; a checagem pelo socket diria que o banco está pronto antes da hora, e a API cairia ao aplicar a migration nesse intervalo.
 - Sem healthcheck no container da API: a imagem `aspnet` não tem `curl`, e instalar um cliente HTTP só para isso aumenta a imagem e a superfície de ataque. Um orquestrador usaria o `/health/live` (ADR-006).
 - `GSS Encryption Mode=Disable` na connection string: o Npgsql 10 tenta criptografia GSS por padrão, e a imagem não tem a biblioteca do Kerberos. O Npgsql segue sem GSS, mas cada subida escreveria um erro fora do formato JSON.
