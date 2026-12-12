@@ -101,6 +101,7 @@ public sealed class ConfirmOrderTests(ApiFactory factory)
         using var response = await client.ConfirmOrderAsync(Guid.CreateVersion7());
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await response.ReadProblemAsync()).Code().ShouldBe("Order.NotFound");
     }
 
     [Fact]

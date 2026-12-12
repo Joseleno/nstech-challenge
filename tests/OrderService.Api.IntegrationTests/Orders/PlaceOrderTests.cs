@@ -51,6 +51,19 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         order.GetProperty("createdAt").GetString().ShouldNotBeNull().ShouldEndWith("+00:00");
     }
 
+    // The stock is checked on creation but only taken on confirmation, so a placed order holds none of it.
+    [Fact]
+    public async Task Post_WithValidOrder_LeavesTheStockUntouched()
+    {
+        var keyboard = await factory.CreateProductAsync(stock: 5);
+        using var client = CustomerClient();
+
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (keyboard.Id, 2)));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await factory.ReadStockAsync(keyboard)).ShouldBe(5);
+    }
+
     [Fact]
     public async Task Post_ThenGetTheLocation_ReturnsTheSameOrder()
     {

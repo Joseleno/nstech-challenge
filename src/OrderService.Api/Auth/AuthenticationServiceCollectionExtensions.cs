@@ -19,9 +19,11 @@ internal static class AuthenticationServiceCollectionExtensions
                 jwt => !string.IsNullOrWhiteSpace(jwt.Issuer) && !string.IsNullOrWhiteSpace(jwt.Audience),
                 "Jwt:Issuer and Jwt:Audience are required.")
             .Validate(
-                jwt => Encoding.UTF8.GetByteCount(jwt.SigningKey) >= JwtOptions.MinimumSigningKeyBytes,
-                $"Jwt:SigningKey must have at least {JwtOptions.MinimumSigningKeyBytes} bytes.")
+                jwt => !string.IsNullOrWhiteSpace(jwt.SigningKey)
+                    && Encoding.UTF8.GetByteCount(jwt.SigningKey) >= JwtOptions.MinimumSigningKeyBytes,
+                $"Jwt:SigningKey must have at least {JwtOptions.MinimumSigningKeyBytes} bytes and not be blank.")
             .ValidateOnStart();
+        services.AddHostedService<DemonstrationKeyWarning>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

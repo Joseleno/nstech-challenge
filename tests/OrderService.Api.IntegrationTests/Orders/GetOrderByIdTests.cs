@@ -50,6 +50,7 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
         using var response = await client.GetOrderAsync(Guid.CreateVersion7());
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await response.ReadProblemAsync()).Code().ShouldBe("Order.NotFound");
     }
 
     [Fact]
@@ -61,6 +62,9 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
         using var response = await client.GetOrderAsync(order.Id);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var read = await response.ReadOrderAsync();
+        read.Id.ShouldBe(order.Id);
+        read.CustomerId.ShouldBe(_customerId);
     }
 
     [Fact]

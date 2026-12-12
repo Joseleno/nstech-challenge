@@ -9,8 +9,7 @@ namespace OrderService.Api.IntegrationTests.Auth;
 [Collection(ApiCollectionDefinition.Name)]
 public sealed class AuthenticationTests(ApiFactory factory)
 {
-    // Every route requires a token unless it is marked anonymous, so this one is protected
-    // before and after the orders endpoints exist.
+    // Every route requires a token unless it is marked anonymous, and this one is not.
     private const string ProtectedPath = "/orders";
 
     private const string AnySubject = "01970000-0000-7000-8000-00000000abcd";

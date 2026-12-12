@@ -82,6 +82,7 @@ public sealed class CancelOrderTests(ApiFactory factory)
         using var response = await client.CancelOrderAsync(Guid.CreateVersion7());
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await response.ReadProblemAsync()).Code().ShouldBe("Order.NotFound");
     }
 
     [Fact]

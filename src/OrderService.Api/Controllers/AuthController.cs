@@ -12,6 +12,7 @@ namespace OrderService.Api.Controllers;
 public sealed class AuthController(IssueTokenHandler handler) : ControllerBase
 {
     [HttpPost("token")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

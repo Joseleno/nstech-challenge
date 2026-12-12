@@ -36,6 +36,18 @@ public sealed class TokenEndpointTests(ApiFactory factory)
         (token.ValidTo - token.IssuedAt).ShouldBe(TimeSpan.FromMinutes(60));
     }
 
+    // RFC 6749 asks for no-store on every response that carries a token, so no cache keeps it.
+    [Fact]
+    public async Task PostToken_WithValidCredentials_ForbidsCachingTheToken()
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/auth/token", new { username = "alice", password = "alice123" }, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Headers.CacheControl.ShouldNotBeNull().NoStore.ShouldBeTrue();
+    }
+
     // The other tests build tokens with a helper; this one proves the API accepts the token it issues.
     [Fact]
     public async Task PostToken_ReturnedToken_IsAcceptedByTheApi()
