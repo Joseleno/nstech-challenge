@@ -2,6 +2,7 @@ using System.Net;
 using OrderService.Api.IntegrationTests.Support;
 using OrderService.Application.Auth;
 using OrderService.Domain.Orders;
+using OrderService.Domain.Products;
 
 namespace OrderService.Api.IntegrationTests.Orders;
 
@@ -54,15 +55,17 @@ public sealed class ConfirmOrderTests(ApiFactory factory)
         (await factory.ReadStockAsync(keyboard)).ShouldBe(5);
     }
 
-    [Fact]
-    public async Task Confirm_WhenAnItemIsNoLongerInStock_ReturnsConflictForTheProductAndChangesNothing()
+    // Stock is taken in ProductId order, and the missing product is the first, the middle or the last one: what was
+    // taken before it is rolled back, and what comes after it is never reached.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Confirm_WhenAnItemIsNoLongerInStock_ReturnsConflictForTheProductAndChangesNothing(int missingPosition)
     {
-        var first = await factory.CreateProductAsync(stock: 5);
-        var second = await factory.CreateProductAsync(stock: 5);
-        var order = await factory.CreateOrderAsync([first, second], quantity: 2, customerId: _customerId);
-        // Stock is taken in ProductId order: with the later product missing, the earlier one is already taken and has to
-        // be rolled back.
-        var (taken, missing) = first.Id.CompareTo(second.Id) < 0 ? (first, second) : (second, first);
+        Product[] products = [await factory.CreateProductAsync(stock: 5), await factory.CreateProductAsync(stock: 5), await factory.CreateProductAsync(stock: 5)];
+        var order = await factory.CreateOrderAsync(products, quantity: 2, customerId: _customerId);
+        var missing = products.OrderBy(product => product.Id).ElementAt(missingPosition);
         await factory.SetStockAsync(missing, 1);
         using var client = CustomerClient();
 
@@ -72,10 +75,8 @@ public sealed class ConfirmOrderTests(ApiFactory factory)
         var problem = await response.ReadProblemAsync();
         problem.Code().ShouldBe("Stock.NoLongerAvailable");
         problem.Detail.ShouldNotBeNull().ShouldContain(missing.Id.ToString());
-        (await factory.ReadStockAsync(taken)).ShouldBe(5);
-        (await factory.ReadStockAsync(missing)).ShouldBe(1);
-        using var read = await client.GetOrderAsync(order.Id);
-        (await read.ReadOrderAsync()).Status.ShouldBe(OrderStatus.Placed);
+        (await Task.WhenAll(products.Select(factory.ReadStockAsync))).ShouldBe(products.Select(product => product == missing ? 1 : 5));
+        (await factory.ReadStatusAsync(order)).ShouldBe(OrderStatus.Placed);
     }
 
     [Fact]

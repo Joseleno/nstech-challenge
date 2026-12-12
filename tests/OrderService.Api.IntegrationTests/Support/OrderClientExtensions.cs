@@ -32,11 +32,24 @@ internal static class OrderClientExtensions
     public static async Task<OrderDto> ReadOrderAsync(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<OrderDto>(ApiJson.Options, TestContext.Current.CancellationToken)).ShouldNotBeNull();
 
-    public static async Task<ProblemDetails> ReadProblemAsync(this HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken)).ShouldNotBeNull();
+    // Every error the API answers is ProblemDetails (RFC 9457) with the status of the response and the trace id the logs
+    // carry, so each test that reads an error checks that too.
+    public static Task<ProblemDetails> ReadProblemAsync(this HttpResponseMessage response) =>
+        ReadProblemAsync<ProblemDetails>(response);
 
-    public static async Task<ValidationProblemDetails> ReadValidationProblemAsync(this HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(TestContext.Current.CancellationToken)).ShouldNotBeNull();
+    public static Task<ValidationProblemDetails> ReadValidationProblemAsync(this HttpResponseMessage response) =>
+        ReadProblemAsync<ValidationProblemDetails>(response);
+
+    private static async Task<TProblem> ReadProblemAsync<TProblem>(HttpResponseMessage response)
+        where TProblem : ProblemDetails
+    {
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/problem+json");
+        var problem = (await response.Content.ReadFromJsonAsync<TProblem>(TestContext.Current.CancellationToken)).ShouldNotBeNull();
+        problem.Status.ShouldBe((int)response.StatusCode);
+        problem.TraceId().ShouldNotBeNull().ShouldMatch("^[0-9a-f]{32}$");
+
+        return problem;
+    }
 
     public static Task<string> ReadBodyAsync(this HttpResponseMessage response) =>
         response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

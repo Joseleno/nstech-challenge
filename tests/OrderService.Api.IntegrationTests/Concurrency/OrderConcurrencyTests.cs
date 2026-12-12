@@ -7,6 +7,7 @@ using OrderService.Application.Abstractions;
 using OrderService.Application.Auth;
 using OrderService.Application.Orders.Queries.GetOrderById;
 using OrderService.Domain.Orders;
+using OrderService.Domain.Products;
 
 namespace OrderService.Api.IntegrationTests.Concurrency;
 
@@ -101,6 +102,58 @@ public sealed class OrderConcurrencyTests(ApiFactory factory)
         (await factory.ReadStockAsync(keyboard)).ShouldBe(5);
     }
 
+    // The confirmation found zero rows to update: it reads the order again and answers by what the winner committed.
+    [Fact]
+    public async Task Confirm_WhenAnotherConfirmationWinsTheRace_ReturnsTheConfirmedOrderAndTakesStockOnce()
+    {
+        var keyboard = await factory.CreateProductAsync(stock: 5);
+        var order = await factory.CreateOrderAsync([keyboard], quantity: 2, customerId: _customerId);
+        using var client = CustomerClient();
+
+        using var response = await factory.LoseRaceAsync(
+            winner: (services, ct) => ConfirmInTheWinnerTransactionAsync(services, order, ct),
+            loser: () => client.ConfirmOrderAsync(order.Id));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.ReadOrderAsync()).Status.ShouldBe(OrderStatus.Confirmed);
+        (await factory.ReadStockAsync(keyboard)).ShouldBe(3);
+    }
+
+    // The confirmation that held the order rolls back, so the waiting one finds it Placed and confirms it as if alone.
+    [Fact]
+    public async Task Confirm_WhileAConfirmationThatRollsBackHoldsTheOrder_ConfirmsAndTakesStockOnce()
+    {
+        var keyboard = await factory.CreateProductAsync(stock: 5);
+        var order = await factory.CreateOrderAsync([keyboard], quantity: 2, customerId: _customerId);
+        using var client = CustomerClient();
+
+        using var response = await factory.LoseRaceAsync(
+            winner: (services, ct) => ConfirmInTheWinnerTransactionAsync(services, order, ct),
+            loser: () => client.ConfirmOrderAsync(order.Id),
+            winnerCommits: false);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.ReadOrderAsync()).Status.ShouldBe(OrderStatus.Confirmed);
+        (await factory.ReadStockAsync(keyboard)).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Cancel_WhileAConfirmationThatRollsBackHoldsTheOrder_CancelsWithoutTouchingTheStock()
+    {
+        var keyboard = await factory.CreateProductAsync(stock: 5);
+        var order = await factory.CreateOrderAsync([keyboard], quantity: 2, customerId: _customerId);
+        using var client = CustomerClient();
+
+        using var response = await factory.LoseRaceAsync(
+            winner: (services, ct) => ConfirmInTheWinnerTransactionAsync(services, order, ct),
+            loser: () => client.CancelOrderAsync(order.Id),
+            winnerCommits: false);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.ReadOrderAsync()).Status.ShouldBe(OrderStatus.Canceled);
+        (await factory.ReadStockAsync(keyboard)).ShouldBe(5);
+    }
+
     [Fact]
     public async Task Cancel_WhenAConfirmationWinsTheRace_CancelsTheConfirmedOrderAndGivesStockBack()
     {
@@ -109,11 +162,7 @@ public sealed class OrderConcurrencyTests(ApiFactory factory)
         using var client = CustomerClient();
 
         using var response = await factory.LoseRaceAsync(
-            winner: async (services, ct) =>
-            {
-                await services.GetRequiredService<IOrderRepository>().TryChangeStatusAsync(order.Id, OrderStatus.Placed, OrderStatus.Confirmed, ct);
-                await services.GetRequiredService<IStockGateway>().TryDecreaseAsync(order.Items, ct);
-            },
+            winner: (services, ct) => ConfirmInTheWinnerTransactionAsync(services, order, ct),
             loser: () => client.CancelOrderAsync(order.Id));
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -141,6 +190,33 @@ public sealed class OrderConcurrencyTests(ApiFactory factory)
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.ReadOrderAsync()).Status.ShouldBe(OrderStatus.Canceled);
         (await factory.ReadStockAsync(keyboard)).ShouldBe(5);
+    }
+
+    // Confirmations take the stock while cancellations of confirmed orders give it back, on the same rows at once. Every
+    // request goes through the rows in ProductId order, so no two of them wait for each other in a cycle.
+    [Fact]
+    public async Task ConfirmAndCancel_OrdersSharingTheSameProducts_FinishWithoutDeadlockAndWithMatchingStock()
+    {
+        using var client = CustomerClient();
+
+        for (var round = 0; round < 10; round++)
+        {
+            Product[] products = [await factory.CreateProductAsync(stock: 100), await factory.CreateProductAsync(stock: 100), await factory.CreateProductAsync(stock: 100)];
+            Order[] orders = [.. await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => factory.CreateOrderAsync(products, customerId: _customerId)))];
+            await InParallelAsync(() => client.ConfirmOrderAsync(orders[2].Id), () => client.ConfirmOrderAsync(orders[3].Id));
+
+            var replies = await InParallelAsync(
+                () => client.ConfirmOrderAsync(orders[0].Id),
+                () => client.ConfirmOrderAsync(orders[1].Id),
+                () => client.CancelOrderAsync(orders[2].Id),
+                () => client.CancelOrderAsync(orders[3].Id),
+                () => client.CancelOrderAsync(orders[0].Id));
+
+            replies.ShouldAllBe(reply => reply.Status == HttpStatusCode.OK || reply.Status == HttpStatusCode.Conflict, $"round {round}");
+            var statuses = await Task.WhenAll(orders.Select(factory.ReadStatusAsync));
+            var stock = 100 - statuses.Count(status => status == OrderStatus.Confirmed);
+            (await Task.WhenAll(products.Select(factory.ReadStockAsync))).ShouldAllBe(left => left == stock, $"round {round}");
+        }
     }
 
     [Fact]
@@ -190,6 +266,13 @@ public sealed class OrderConcurrencyTests(ApiFactory factory)
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         response.IsReplay().ShouldBeFalse();
         (await factory.CountOrdersAsync(_customerId)).ShouldBe(1);
+    }
+
+    // What a confirmation writes, in the transaction that wins the race.
+    private static async Task ConfirmInTheWinnerTransactionAsync(IServiceProvider services, Order order, CancellationToken cancellationToken)
+    {
+        await services.GetRequiredService<IOrderRepository>().TryChangeStatusAsync(order.Id, OrderStatus.Placed, OrderStatus.Confirmed, cancellationToken);
+        await services.GetRequiredService<IStockGateway>().TryDecreaseAsync(order.Items, cancellationToken);
     }
 
     // Registers the key with an all-zero hash, which matches no real request.
