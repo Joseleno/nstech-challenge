@@ -97,8 +97,9 @@ Todos os endpoints, exceto `POST /auth/token`, exigem o cabeçalho `Authorizatio
 - Os pedidos vêm do mais novo para o mais antigo.
 - `page` começa em 1. `pageSize` vai de 1 a 100, e o padrão é 20.
 - `from` é inclusivo e `to` é exclusivo. Os dois são datas ISO 8601 com fuso, como `2026-12-01T00:00:00-03:00` ou `2026-12-01T03:00:00Z`. Uma data sem fuso responde 400, porque seria lida no fuso do servidor.
+- O banco guarda as datas com precisão de microssegundos, e a comparação também: uma fração menor que isso em `from` ou `to`, como `.0000005`, é descartada.
 - Num fuso positivo, escreva o `+` como `%2B` (`2026-12-01T00:00:00%2B01:00`), porque numa query string o `+` vira espaço.
-- `status` aceita um status por vez, pelo nome: `Placed`, `Confirmed` ou `Canceled`. Uma lista ou um número responde 400.
+- `status` aceita um status por vez, pelo nome: `Placed`, `Confirmed` ou `Canceled`. Uma lista ou um número responde 400. `Draft` também é aceito, mas nenhum pedido fica nesse estado, então a lista volta vazia.
 
 #### Idempotência na criação
 
@@ -106,18 +107,21 @@ O cabeçalho `Idempotency-Key` é opcional e aceita até 64 caracteres. Com ele,
 
 #### Erros
 
-Os erros vêm sempre como `ProblemDetails`, com um `traceId` igual ao do log, para facilitar o rastreio. Quase todos trazem também um `code`. As exceções são o 400, que lista os problemas em `errors`, e o 401 de token ausente ou inválido.
+Os erros vêm sempre como `ProblemDetails`, com um `traceId` igual ao do log, para facilitar o rastreio. Os erros de regra (422), conflito (409), permissão (403) e pedido não encontrado (404) trazem também um `code`, assim como o 401 do login. Os demais não trazem: o 400 lista os problemas em `errors`, e os outros têm só o status e o `traceId`.
 
 | Status | Quando | `code` |
 | --- | --- | --- |
-| 400 | O request está fora do formato: campo ausente, Id vazio, moeda que não tem três letras maiúsculas, quantidade fora de 1 a 10.000, mais de 100 itens, `Idempotency-Key` vazia ou com mais de 64 caracteres, filtro de listagem inválido | (lista em `errors`) |
+| 400 | O request está fora do formato: campo ausente, Id vazio, moeda que não tem três letras maiúsculas, quantidade fora de 1 a 10.000 ou escrita como texto (`"2"`), mais de 100 itens, `Idempotency-Key` vazia ou com mais de 64 caracteres, filtro de listagem inválido | (lista em `errors`) |
 | 401 | Token ausente ou inválido; no login, usuário ou senha errados | `Auth.InvalidCredentials` (só no login) |
 | 403 | Um cliente agindo por outro `customerId` | `Auth.Forbidden` |
 | 404 | O pedido não existe ou é de outro cliente | `Order.NotFound` |
+| 404 | O Id na rota não é um Guid, como em `/orders/abc`: nenhuma rota corresponde | nenhum |
 | 409 | Confirmar um pedido cancelado | `Order.InvalidTransition` |
 | 409 | O estoque acabou entre a criação e a confirmação | `Stock.NoLongerAvailable` |
+| 413 | O corpo da requisição passa do limite do servidor, de cerca de 30 MB | nenhum |
 | 422 | Pedido sem itens, produto inexistente, moeda diferente da dos produtos ou estoque insuficiente | `Order.EmptyItems`, `Product.NotFound`, `Order.CurrencyMismatch`, `Stock.Insufficient` |
 | 422 | A mesma `Idempotency-Key` com outro conteúdo | `Idempotency.KeyReused` |
+| 500 | Erro inesperado no servidor. A resposta não traz detalhes, e o `traceId` leva ao registro no log | nenhum |
 
 ## Testes
 
@@ -131,7 +135,7 @@ dotnet test tests/OrderService.Domain.Tests   # só os testes de unidade, sem de
 - `OrderService.Domain.Tests` cobre as regras do pedido, a máquina de estados, `Money` e `Currency`.
 - `OrderService.Api.IntegrationTests` testa cada endpoint pela API inteira, contra o PostgreSQL, incluindo autorização, persistência e concorrência.
 
-Os testes da pasta `Concurrency` cobrem confirmações e cancelamentos em paralelo, a disputa pela última unidade, confirmar e cancelar ao mesmo tempo e criações paralelas com a mesma `Idempotency-Key`. No CI, eles rodam 20 vezes seguidas num job próprio, para garantir que não são instáveis.
+Os testes da pasta `Concurrency` cobrem confirmações e cancelamentos em paralelo, a disputa pela última unidade, confirmar e cancelar ao mesmo tempo e criações paralelas com a mesma `Idempotency-Key`. Outros forçam uma requisição a perder a corrida, segurando a linha no banco até ela esperar, e procuram deadlock entre pedidos com os mesmos produtos. No CI, eles rodam 20 vezes seguidas num job próprio, para garantir que não são instáveis.
 
 ## Arquitetura
 
