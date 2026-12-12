@@ -1,11 +1,8 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
 using OrderService.Api.IntegrationTests.Support;
 using OrderService.Application.Auth;
-using OrderService.Application.Orders.Queries.GetOrderById;
 using OrderService.Domain.Orders;
 
 namespace OrderService.Api.IntegrationTests.Orders;
@@ -24,10 +21,10 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         var mouse = await factory.CreateProductAsync(price: 129.90m);
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (keyboard.Id, 2), (mouse.Id, 1)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (keyboard.Id, 2), (mouse.Id, 1)));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var order = await ReadOrderAsync(response);
+        var order = await response.ReadOrderAsync();
         response.Headers.Location.ShouldNotBeNull().AbsolutePath.ShouldBe($"/orders/{order.Id}");
         order.CustomerId.ShouldBe(_customerId);
         order.Status.ShouldBe(OrderStatus.Placed);
@@ -44,9 +41,9 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         var keyboard = await factory.CreateProductAsync(price: 349.90m);
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (keyboard.Id, 2)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (keyboard.Id, 2)));
 
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        using var json = JsonDocument.Parse(await response.ReadBodyAsync());
         var order = json.RootElement;
         order.GetProperty("status").GetString().ShouldBe("Placed");
         order.GetProperty("total").GetRawText().ShouldBe("699.80");
@@ -59,13 +56,12 @@ public sealed class PlaceOrderTests(ApiFactory factory)
     {
         var keyboard = await factory.CreateProductAsync();
         using var client = CustomerClient();
-        using var created = await PostAsync(client, OrderFor(_customerId, (keyboard.Id, 1)));
+        using var created = await client.PlaceOrderAsync(OrderFor(_customerId, (keyboard.Id, 1)));
 
         using var read = await client.GetAsync(created.Headers.Location, TestContext.Current.CancellationToken);
 
         read.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await read.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))
-            .ShouldBe(await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        (await read.ReadBodyAsync()).ShouldBe(await created.ReadBodyAsync());
     }
 
     [Fact]
@@ -74,10 +70,10 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         var keyboard = await factory.CreateProductAsync();
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(Guid.CreateVersion7(), (keyboard.Id, 1)));
+        using var response = await client.PlaceOrderAsync(OrderFor(Guid.CreateVersion7(), (keyboard.Id, 1)));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        (await ReadProblemAsync(response)).Code().ShouldBe("Auth.Forbidden");
+        (await response.ReadProblemAsync()).Code().ShouldBe("Auth.Forbidden");
     }
 
     [Fact]
@@ -86,10 +82,10 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         var keyboard = await factory.CreateProductAsync();
         using var client = factory.CreateAuthenticatedClient(Roles.Admin);
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (keyboard.Id, 1)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (keyboard.Id, 1)));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        (await ReadOrderAsync(response)).CustomerId.ShouldBe(_customerId);
+        (await response.ReadOrderAsync()).CustomerId.ShouldBe(_customerId);
     }
 
     [Fact]
@@ -97,7 +93,7 @@ public sealed class PlaceOrderTests(ApiFactory factory)
     {
         using var client = factory.CreateClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (Guid.CreateVersion7(), 1)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (Guid.CreateVersion7(), 1)));
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
@@ -121,7 +117,7 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         using var response = await client.PostAsync("/orders", content, TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadValidationProblemAsync(response)).Errors.ShouldContainKey(field);
+        (await response.ReadValidationProblemAsync()).Errors.ShouldContainKey(field);
     }
 
     [Fact]
@@ -130,10 +126,10 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         using var client = CustomerClient();
         var items = Enumerable.Range(0, 101).Select(_ => (Guid.CreateVersion7(), 1)).ToArray();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, items));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, items));
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadValidationProblemAsync(response)).Errors.ShouldContainKey("Items");
+        (await response.ReadValidationProblemAsync()).Errors.ShouldContainKey("Items");
     }
 
     [Fact]
@@ -141,7 +137,7 @@ public sealed class PlaceOrderTests(ApiFactory factory)
     {
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId));
 
         await ShouldBeUnprocessableAsync(response, "Order.EmptyItems");
     }
@@ -151,7 +147,7 @@ public sealed class PlaceOrderTests(ApiFactory factory)
     {
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (Guid.CreateVersion7(), 1)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (Guid.CreateVersion7(), 1)));
 
         await ShouldBeUnprocessableAsync(response, "Product.NotFound");
     }
@@ -162,7 +158,7 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         var dollarProduct = await factory.CreateProductAsync(currency: "USD");
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (dollarProduct.Id, 1)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (dollarProduct.Id, 1)));
 
         await ShouldBeUnprocessableAsync(response, "Order.CurrencyMismatch");
     }
@@ -173,7 +169,7 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         var keyboard = await factory.CreateProductAsync(stock: 3);
         using var client = CustomerClient();
 
-        using var response = await PostAsync(client, OrderFor(_customerId, (keyboard.Id, 4)));
+        using var response = await client.PlaceOrderAsync(OrderFor(_customerId, (keyboard.Id, 4)));
 
         await ShouldBeUnprocessableAsync(response, "Stock.Insufficient");
     }
@@ -183,21 +179,11 @@ public sealed class PlaceOrderTests(ApiFactory factory)
     private static object OrderFor(Guid customerId, params (Guid ProductId, int Quantity)[] items) =>
         new { customerId, currency = "BRL", items = items.Select(item => new { productId = item.ProductId, quantity = item.Quantity }) };
 
-    private static Task<HttpResponseMessage> PostAsync(HttpClient client, object body) =>
-        client.PostAsJsonAsync("/orders", body, TestContext.Current.CancellationToken);
 
-    private static async Task<OrderDto> ReadOrderAsync(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<OrderDto>(ApiJson.Options, TestContext.Current.CancellationToken)).ShouldNotBeNull();
-
-    private static async Task<ProblemDetails> ReadProblemAsync(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken)).ShouldNotBeNull();
-
-    private static async Task<ValidationProblemDetails> ReadValidationProblemAsync(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(TestContext.Current.CancellationToken)).ShouldNotBeNull();
 
     private static async Task ShouldBeUnprocessableAsync(HttpResponseMessage response, string code)
     {
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
-        (await ReadProblemAsync(response)).Code().ShouldBe(code);
+        (await response.ReadProblemAsync()).Code().ShouldBe(code);
     }
 }

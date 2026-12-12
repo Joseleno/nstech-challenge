@@ -26,7 +26,7 @@ public sealed class TransactionRunnerTests(ApiFactory factory)
             return Result.Success(true);
         });
 
-        (await ReadStockAsync(product)).ShouldBe(4);
+        (await factory.ReadStockAsync(product)).ShouldBe(4);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class TransactionRunnerTests(ApiFactory factory)
         });
 
         result.Error.ShouldBe(Failure);
-        (await ReadStockAsync(product)).ShouldBe(5);
+        (await factory.ReadStockAsync(product)).ShouldBe(5);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class TransactionRunnerTests(ApiFactory factory)
             throw new InvalidOperationException("Failed on purpose.");
         }));
 
-        (await ReadStockAsync(product)).ShouldBe(5);
+        (await factory.ReadStockAsync(product)).ShouldBe(5);
     }
 
     // The repeated Id fails only at SaveChanges, after the UPDATE already ran: both must roll back together.
@@ -71,7 +71,7 @@ public sealed class TransactionRunnerTests(ApiFactory factory)
             return Result.Success(true);
         }));
 
-        (await ReadStockAsync(product)).ShouldBe(5);
+        (await factory.ReadStockAsync(product)).ShouldBe(5);
     }
 
     [Fact]
@@ -133,10 +133,4 @@ public sealed class TransactionRunnerTests(ApiFactory factory)
         db.Products
             .Where(p => p.Id == product.Id)
             .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.AvailableQuantity, p => p.AvailableQuantity - 1), cancellationToken);
-
-    private Task<int> ReadStockAsync(Product product) =>
-        factory.WithDbContextAsync(db => db.Products
-            .Where(p => p.Id == product.Id)
-            .Select(p => p.AvailableQuantity)
-            .SingleAsync(TestContext.Current.CancellationToken));
 }

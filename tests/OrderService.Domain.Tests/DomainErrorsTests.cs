@@ -18,6 +18,7 @@ public sealed class DomainErrorsTests
         { OrderErrors.NotFound(Id), "Order.NotFound", ErrorType.NotFound },
         { ProductErrors.NotFound(Id), "Product.NotFound", ErrorType.Rule },
         { StockErrors.Insufficient(Id), "Stock.Insufficient", ErrorType.Rule },
+        { StockErrors.NoLongerAvailable(Id), "Stock.NoLongerAvailable", ErrorType.Conflict },
     };
 
     [Theory]

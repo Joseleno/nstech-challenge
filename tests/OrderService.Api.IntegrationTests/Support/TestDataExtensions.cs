@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OrderService.Application.Abstractions;
 using OrderService.Domain.Common;
@@ -24,7 +25,8 @@ internal static class TestDataExtensions
     }
 
     // Saved the way a command saves it: through the repository, inside the transaction runner.
-    public static async Task<Order> CreateOrderAsync(this ApiFactory factory, IReadOnlyCollection<Product> products, int quantity = 1, Guid? customerId = null)
+    public static async Task<Order> CreateOrderAsync(
+        this ApiFactory factory, IReadOnlyCollection<Product> products, int quantity = 1, Guid? customerId = null, DateTimeOffset? createdAt = null)
     {
         var order = Order.Place(
             Guid.CreateVersion7(),
@@ -32,7 +34,7 @@ internal static class TestDataExtensions
             products.First().UnitPrice.Currency,
             [.. products.Select(product => new RequestedItem(product.Id, quantity))],
             products,
-            DateTimeOffset.UtcNow).Value;
+            createdAt ?? DateTimeOffset.UtcNow).Value;
 
         await factory.WithScopeAsync(services =>
             services.GetRequiredService<ITransactionRunner>().ExecuteAsync(
@@ -45,4 +47,25 @@ internal static class TestDataExtensions
 
         return order;
     }
+
+    public static Task<int> CountOrdersAsync(this ApiFactory factory, Guid customerId) =>
+        factory.WithDbContextAsync(db => db.Orders.CountAsync(order => order.CustomerId == customerId, TestContext.Current.CancellationToken));
+
+    public static Task<OrderStatus> ReadStatusAsync(this ApiFactory factory, Order order) =>
+        factory.WithDbContextAsync(db => db.Orders
+            .Where(o => o.Id == order.Id)
+            .Select(o => o.Status)
+            .SingleAsync(TestContext.Current.CancellationToken));
+
+    public static Task<int> ReadStockAsync(this ApiFactory factory, Product product) =>
+        factory.WithDbContextAsync(db => db.Products
+            .Where(p => p.Id == product.Id)
+            .Select(p => p.AvailableQuantity)
+            .SingleAsync(TestContext.Current.CancellationToken));
+
+    // Stands for other orders taking the stock between the creation of an order and its confirmation.
+    public static Task<int> SetStockAsync(this ApiFactory factory, Product product, int stock) =>
+        factory.WithDbContextAsync(db => db.Products
+            .Where(p => p.Id == product.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.AvailableQuantity, stock), TestContext.Current.CancellationToken));
 }

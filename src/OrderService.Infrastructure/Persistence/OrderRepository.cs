@@ -11,4 +11,9 @@ internal sealed class OrderRepository(OrderServiceDbContext dbContext) : IOrderR
         dbContext.Orders.AsNoTracking().SingleOrDefaultAsync(order => order.Id == id, cancellationToken);
 
     public void Add(Order order) => dbContext.Orders.Add(order);
+
+    public async Task<bool> TryChangeStatusAsync(Guid id, OrderStatus from, OrderStatus to, CancellationToken cancellationToken) =>
+        await dbContext.Orders
+            .Where(order => order.Id == id && order.Status == from)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(order => order.Status, to), cancellationToken) == 1;
 }

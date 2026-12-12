@@ -22,6 +22,8 @@ public static class DependencyInjection
         services.AddScoped<IProductReader, ProductReader>();
         services.AddScoped<IOrderQueries, OrderQueries>();
         services.AddScoped<IProductQueries, ProductQueries>();
+        services.AddScoped<IStockGateway, StockGateway>();
+        services.AddScoped<IIdempotencyStore, IdempotencyStore>();
         services.AddScoped<ITransactionRunner, EfTransactionRunner>();
 
         services.AddHealthChecks().AddDbContextCheck<OrderServiceDbContext>();

@@ -31,6 +31,31 @@ jobs:
 
       - run: dotnet test --configuration Release --no-build
 
+  concurrency-tests:
+    name: Concurrency tests, 20 runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet build tests/OrderService.Api.IntegrationTests --configuration Release
+
+      # A flaky concurrency test is a bug: the scenarios must pass 20 times in a row, each run with a new database.
+      - name: Run the concurrency tests 20 times
+        run: |
+          for run in $(seq 1 20); do
+            echo "Run $run of 20"
+            dotnet test tests/OrderService.Api.IntegrationTests --configuration Release --no-build \
+              --filter "FullyQualifiedName~OrderService.Api.IntegrationTests.Concurrency"
+          done
+
   compose-smoke:
     name: Docker Compose smoke test
     runs-on: ubuntu-latest

@@ -1,11 +1,17 @@
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
 using OrderService.Api.Auth;
+using OrderService.Api.Contracts;
 using OrderService.Api.ErrorHandling;
+using OrderService.Api.OpenApi;
 using OrderService.Application.Auth;
+using OrderService.Application.Orders.Commands.CancelOrder;
+using OrderService.Application.Orders.Commands.ConfirmOrder;
 using OrderService.Application.Orders.Commands.PlaceOrder;
 using OrderService.Application.Orders.Queries.GetOrderById;
+using OrderService.Application.Orders.Queries.ListOrders;
 using OrderService.Application.Products.Queries.ListProducts;
 using OrderService.Infrastructure;
 using Serilog;
@@ -27,22 +33,48 @@ builder.Services.AddProblemDetails(options =>
             Activity.Current?.TraceId.ToHexString() ?? context.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options =>
+    {
+        // Ahead of the default enum binder, and still behind the body and header binders.
+        var enumBinder = options.ModelBinderProviders.OfType<EnumTypeModelBinderProvider>().Single();
+        options.ModelBinderProviders.Insert(options.ModelBinderProviders.IndexOf(enumBinder), new StrictModelBinderProvider());
+    })
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+// The OpenAPI document is built from the minimal API JSON options, not the MVC ones above: the same converter
+// makes it describe the status as the text the API returns.
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IssueTokenHandler>();
 builder.Services.AddScoped<PlaceOrderHandler>();
+builder.Services.AddScoped<ConfirmOrderHandler>();
+builder.Services.AddScoped<CancelOrderHandler>();
 builder.Services.AddScoped<GetOrderByIdHandler>();
+builder.Services.AddScoped<ListOrdersHandler>();
 builder.Services.AddScoped<ListProductsHandler>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Off unless configured: Development and the compose file turn it on.
+var openApiEnabled = builder.Configuration.GetValue<bool>("OpenApi:Enabled");
+if (openApiEnabled)
+{
+    builder.Services.AddOrderServiceOpenApi();
+}
 
 var app = builder.Build();
 
 app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+if (openApiEnabled)
+{
+    // Before authorization: the token is required by default, also for paths that are not endpoints, and the UI's
+    // own files have to load before anyone can paste a token in it.
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "Order Service v1"));
+}
 
 // Called explicitly so they run after the middleware above: otherwise WebApplication adds them
 // right after routing, and a 401 or 403 would leave without ProblemDetails and without a request log.
@@ -52,5 +84,10 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
+
+if (openApiEnabled)
+{
+    app.MapOpenApi().AllowAnonymous();
+}
 
 await app.RunAsync();

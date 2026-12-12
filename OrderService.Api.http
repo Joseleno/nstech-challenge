@@ -4,9 +4,12 @@
 
 @baseUrl = http://localhost:8080
 @aliceId = 01970000-0000-7000-8000-000000000101
+@bobId = 01970000-0000-7000-8000-000000000102
 @keyboardId = 01970000-0000-7000-8000-000000000001
 @mouseId = 01970000-0000-7000-8000-000000000002
 @dockId = 01970000-0000-7000-8000-000000000004
+# Keys never expire: in a later run against the same database, the first request with this key is already a replay.
+@idempotencyKey = walkthrough-alice-0001
 
 ### Token for alice, a customer
 # @name alice
@@ -82,6 +85,86 @@ Content-Type: application/json
 GET {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}
 Authorization: Bearer {{admin.response.body.$.accessToken}}
 
+### alice confirms the order: 200, the stock is taken
+POST {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice confirms again: 200 with the same order, the stock is taken only once
+POST {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice cancels the confirmed order: 200, the stock is given back
+POST {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}/cancel
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice cancels again: 200 with the same order, the stock is given back only once
+POST {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}/cancel
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice confirms the canceled order: 409 with code Order.InvalidTransition
+POST {{baseUrl}}/orders/{{aliceOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice lists her orders: 200, newest first, with page, pageSize and totalCount
+GET {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice lists only her canceled orders: 200
+GET {{baseUrl}}/orders?status=Canceled
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice filters by bob: 403
+GET {{baseUrl}}/orders?customerId={{bobId}}
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### The admin lists alice's orders since 1 December 2026 at 00:00 UTC-3, five per page: 200
+GET {{baseUrl}}/orders?customerId={{aliceId}}&from=2026-12-01T00:00:00-03:00&page=1&pageSize=5
+Authorization: Bearer {{admin.response.body.$.accessToken}}
+
+### pageSize above 100: 400 with the field in errors
+GET {{baseUrl}}/orders?pageSize=101
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### alice places an order for the last USB-C dock: 201
+# @name aliceDock
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{dockId}}", "quantity": 1 }
+  ]
+}
+
+### bob places an order for the same dock: 201, because placing checks the stock without holding it
+# @name bobDock
+POST {{baseUrl}}/orders
+Authorization: Bearer {{bob.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{bobId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{dockId}}", "quantity": 1 }
+  ]
+}
+
+### alice confirms first: 200, the dock stock goes to zero
+POST {{baseUrl}}/orders/{{aliceDock.response.body.$.id}}/confirm
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
+### bob confirms: 409 with code Stock.NoLongerAvailable, and his order stays Placed
+POST {{baseUrl}}/orders/{{bobDock.response.body.$.id}}/confirm
+Authorization: Bearer {{bob.response.body.$.accessToken}}
+
+### alice cancels the dock order: 200, the dock is back in stock
+POST {{baseUrl}}/orders/{{aliceDock.response.body.$.id}}/cancel
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+
 ### More USB-C docks than in stock: 422 with code Stock.Insufficient
 POST {{baseUrl}}/orders
 Authorization: Bearer {{alice.response.body.$.accessToken}}
@@ -105,5 +188,47 @@ Content-Type: application/json
   "currency": "BRL",
   "items": [
     { "productId": "{{keyboardId}}", "quantity": 0 }
+  ]
+}
+
+### alice places an order with an Idempotency-Key: 201
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{keyboardId}}", "quantity": 1 }
+  ]
+}
+
+### The same request with the same key: 201 with the same order and the header Idempotent-Replayed: true
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{keyboardId}}", "quantity": 1 }
+  ]
+}
+
+### The same key with another quantity: 422 with code Idempotency.KeyReused
+POST {{baseUrl}}/orders
+Authorization: Bearer {{alice.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{idempotencyKey}}
+
+{
+  "customerId": "{{aliceId}}",
+  "currency": "BRL",
+  "items": [
+    { "productId": "{{keyboardId}}", "quantity": 2 }
   ]
 }

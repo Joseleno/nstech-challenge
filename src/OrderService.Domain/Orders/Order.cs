@@ -72,7 +72,7 @@ public sealed class Order
             return Result.Failure<Order>(OrderErrors.InvalidQuantity);
         }
 
-        var consolidated = Consolidate(items);
+        var consolidated = RequestedItem.Consolidate(items);
         var productsById = products.ToDictionary(product => product.Id);
 
         var missing = consolidated.FirstOrDefault(item => !productsById.ContainsKey(item.ProductId));
@@ -128,11 +128,6 @@ public sealed class Order
 
         return Result.Success(transition);
     }
-
-    private static List<RequestedItem> Consolidate(IEnumerable<RequestedItem> items) =>
-        [.. items
-            .GroupBy(item => item.ProductId)
-            .Select(group => new RequestedItem(group.Key, group.Sum(item => item.Quantity)))];
 
     // PostgreSQL keeps microseconds: truncating here makes the order returned on creation equal to the one read back.
     private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value)

@@ -1,9 +1,6 @@
 using System.Net;
-using System.Net.Http.Json;
-using Microsoft.AspNetCore.Mvc;
 using OrderService.Api.IntegrationTests.Support;
 using OrderService.Application.Auth;
-using OrderService.Application.Orders.Queries.GetOrderById;
 using OrderService.Domain.Orders;
 
 namespace OrderService.Api.IntegrationTests.Orders;
@@ -20,10 +17,10 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
         var order = await factory.CreateOrderAsync([keyboard], quantity: 3, customerId: _customerId);
         using var client = factory.CreateAuthenticatedClient(Roles.Customer, _customerId);
 
-        using var response = await client.GetAsync($"/orders/{order.Id}", TestContext.Current.CancellationToken);
+        using var response = await client.GetOrderAsync(order.Id);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        var dto = (await response.Content.ReadFromJsonAsync<OrderDto>(ApiJson.Options, TestContext.Current.CancellationToken)).ShouldNotBeNull();
+        var dto = await response.ReadOrderAsync();
         dto.Id.ShouldBe(order.Id);
         dto.CustomerId.ShouldBe(_customerId);
         dto.Status.ShouldBe(OrderStatus.Placed);
@@ -39,11 +36,10 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
         var order = await factory.CreateOrderAsync([await factory.CreateProductAsync()], customerId: Guid.CreateVersion7());
         using var client = factory.CreateAuthenticatedClient(Roles.Customer, _customerId);
 
-        using var response = await client.GetAsync($"/orders/{order.Id}", TestContext.Current.CancellationToken);
+        using var response = await client.GetOrderAsync(order.Id);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
-        problem.ShouldNotBeNull().Code().ShouldBe("Order.NotFound");
+        (await response.ReadProblemAsync()).Code().ShouldBe("Order.NotFound");
     }
 
     [Fact]
@@ -51,7 +47,7 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
     {
         using var client = factory.CreateAuthenticatedClient(Roles.Customer, _customerId);
 
-        using var response = await client.GetAsync($"/orders/{Guid.CreateVersion7()}", TestContext.Current.CancellationToken);
+        using var response = await client.GetOrderAsync(Guid.CreateVersion7());
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
@@ -62,7 +58,7 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
         var order = await factory.CreateOrderAsync([await factory.CreateProductAsync()], customerId: _customerId);
         using var client = factory.CreateAuthenticatedClient(Roles.Admin);
 
-        using var response = await client.GetAsync($"/orders/{order.Id}", TestContext.Current.CancellationToken);
+        using var response = await client.GetOrderAsync(order.Id);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
@@ -72,7 +68,7 @@ public sealed class GetOrderByIdTests(ApiFactory factory)
     {
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync($"/orders/{Guid.CreateVersion7()}", TestContext.Current.CancellationToken);
+        using var response = await client.GetOrderAsync(Guid.CreateVersion7());
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
