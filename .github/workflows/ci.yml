@@ -48,12 +48,14 @@ jobs:
       - run: dotnet build tests/OrderService.Api.IntegrationTests --configuration Release
 
       # A flaky concurrency test is a bug: the scenarios must pass 20 times in a row, each run with a new database.
+      # A filter that matches no test fails the run, instead of passing 20 times with nothing tested.
       - name: Run the concurrency tests 20 times
         run: |
           for run in $(seq 1 20); do
             echo "Run $run of 20"
             dotnet test tests/OrderService.Api.IntegrationTests --configuration Release --no-build \
-              --filter "FullyQualifiedName~OrderService.Api.IntegrationTests.Concurrency"
+              --filter "FullyQualifiedName~OrderService.Api.IntegrationTests.Concurrency" \
+              -- RunConfiguration.TreatNoTestsAsError=true
           done
 
   compose-smoke:

@@ -36,7 +36,7 @@ public sealed class StockGatewayTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task IncreaseAsync_GivesBackEveryItem()
+    public async Task IncreaseAsync_ForEveryItem_AddsItsQuantityBackToTheStock()
     {
         var keyboard = await factory.CreateProductAsync(stock: 5);
         var mouse = await factory.CreateProductAsync(stock: 3);

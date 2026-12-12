@@ -5,7 +5,7 @@ using OrderService.Application.Products.Queries.ListProducts;
 
 namespace OrderService.Api.IntegrationTests.Products;
 
-// Other tests add products at the same time, so each test looks only at the products it created.
+// Other tests add products to the same database, so each test looks only at the products it created.
 [Collection(ApiCollectionDefinition.Name)]
 public sealed class ListProductsTests(ApiFactory factory)
 {
