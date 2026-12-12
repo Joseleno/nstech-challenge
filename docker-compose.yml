@@ -30,7 +30,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       # Npgsql 10 tries GSS encryption by default; the image has no Kerberos library, so it is turned off.
-      ConnectionStrings__OrderService: Host=db;Port=5432;Database=order_service;Username=postgres;Password=postgres;GSS Encryption Mode=Disable
+      # The pool stops at 50 connections, half of the database's 100: under load the API waits for a free one
+      # instead of taking every connection and locking out anyone else, psql included.
+      ConnectionStrings__OrderService: Host=db;Port=5432;Database=order_service;Username=postgres;Password=postgres;GSS Encryption Mode=Disable;Maximum Pool Size=50
       Database__MigrateOnStartup: "true"
       Database__SeedDemoData: "true"
       OpenApi__Enabled: "true"

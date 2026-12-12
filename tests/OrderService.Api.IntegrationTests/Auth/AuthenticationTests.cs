@@ -13,6 +13,8 @@ public sealed class AuthenticationTests(ApiFactory factory)
     // before and after the orders endpoints exist.
     private const string ProtectedPath = "/orders";
 
+    private const string AnySubject = "01970000-0000-7000-8000-00000000abcd";
+
     [Fact]
     public async Task Get_WithoutToken_ReturnsUnauthorizedProblemDetails()
     {
@@ -86,6 +88,22 @@ public sealed class AuthenticationTests(ApiFactory factory)
     {
         var token = TestTokens.CreateUnsigned(Guid.CreateVersion7(), Roles.Admin);
         using var client = CreateClientWithToken(token);
+
+        using var response = await client.GetAsync(ProtectedPath, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    // Signed with the API's key: only a bug in issuing or a leaked key produces one, and it is refused all the same.
+    [Theory]
+    [InlineData(null, new[] { Roles.Customer })]
+    [InlineData("not-a-guid", new[] { Roles.Customer })]
+    [InlineData(AnySubject, new string[0])]
+    [InlineData(AnySubject, new[] { Roles.Customer, Roles.Admin })]
+    [InlineData(AnySubject, new[] { "manager" })]
+    public async Task Get_WithTokenWithoutOneGuidSubjectAndOneKnownRole_ReturnsUnauthorized(string? subject, string[] roles)
+    {
+        using var client = CreateClientWithToken(TestTokens.CreateWithClaims(subject, roles));
 
         using var response = await client.GetAsync(ProtectedPath, TestContext.Current.CancellationToken);
 

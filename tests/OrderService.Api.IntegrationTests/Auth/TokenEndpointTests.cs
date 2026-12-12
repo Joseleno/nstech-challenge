@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -77,6 +78,20 @@ public sealed class TokenEndpointTests(ApiFactory factory)
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(TestContext.Current.CancellationToken);
         problem.ShouldNotBeNull().Errors.ShouldContainKey("Password");
         problem.TraceId().ShouldNotBeNull().ShouldMatch("^[0-9a-f]{32}$");
+    }
+
+    // There is no implicit required rule on the request: the body binder is what keeps a null one out of the action.
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    public async Task PostToken_WithEmptyOrNullBody_ReturnsBadRequest(string body)
+    {
+        using var client = factory.CreateClient();
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/auth/token", content, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     private sealed record TokenBody(string AccessToken, int ExpiresIn);

@@ -41,4 +41,19 @@ public sealed class ProblemDetailsTests(ApiFactory factory)
         body.ShouldNotContain(ThrowingEndpointStartupFilter.ExceptionMessage);
         body.ShouldNotContain(nameof(InvalidOperationException));
     }
+
+    [Fact]
+    public async Task Get_EndpointThatRejectsTheBodyAsTooLarge_ReturnsPayloadTooLargeProblemDetails()
+    {
+        await using var app = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, ThrowingEndpointStartupFilter>()));
+        using var client = app.CreateAuthenticatedClient();
+
+        using var response = await client.GetAsync(ThrowingEndpointStartupFilter.TooLargePath, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/problem+json");
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(TestContext.Current.CancellationToken);
+        problem.ShouldNotBeNull().Status.ShouldBe(StatusCodes.Status413PayloadTooLarge);
+    }
 }
