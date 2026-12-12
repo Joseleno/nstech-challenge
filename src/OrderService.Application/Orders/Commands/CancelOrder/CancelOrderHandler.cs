@@ -64,9 +64,9 @@ public sealed class CancelOrderHandler(
                     return Result.Success(false);
                 }
 
-                // Only the request that moved the order out of Confirmed gives the stock back: never twice, and never
-                // for an order whose stock was not taken.
-                if (transition.Value.From == OrderStatus.Confirmed)
+                // The order says whether this cancellation gives the stock back: only out of Confirmed, never for an
+                // order whose stock was not taken. Only the request that changed the status gets here, so never twice.
+                if (transition.Value.ReturnsStock)
                 {
                     await stock.IncreaseAsync(order.Items, ct);
                 }
