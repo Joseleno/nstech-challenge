@@ -72,12 +72,31 @@ public sealed class DatabaseInitializerTests(ApiFactory factory)
         rows.Count.ShouldBe(DemoProducts.Create().Count);
     }
 
-    private async Task StartAsync(string connectionString, bool seedDemoData)
+    [Theory]
+    [InlineData("Database:MigrateOnStartup")]
+    [InlineData("Database:SeedDemoData")]
+    public async Task Startup_WithFlagThatIsNotABoolean_FailsToStart(string key)
+    {
+        var connectionString = factory.CreateIsolatedDatabaseConnectionString();
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(() => StartAsync(connectionString, (key, "yes")));
+
+        exception.Message.ShouldContain(key);
+    }
+
+    private Task StartAsync(string connectionString, bool seedDemoData) =>
+        StartAsync(connectionString, ("Database:SeedDemoData", seedDemoData ? "true" : "false"));
+
+    private async Task StartAsync(string connectionString, params (string Key, string Value)[] settings)
     {
         await using var instance = factory.WithWebHostBuilder(builder =>
-            builder
-                .UseSetting("ConnectionStrings:OrderService", connectionString)
-                .UseSetting("Database:SeedDemoData", seedDemoData ? "true" : "false"));
+        {
+            builder.UseSetting("ConnectionStrings:OrderService", connectionString);
+            foreach (var (key, value) in settings)
+            {
+                builder.UseSetting(key, value);
+            }
+        });
 
         _ = instance.Services;
     }

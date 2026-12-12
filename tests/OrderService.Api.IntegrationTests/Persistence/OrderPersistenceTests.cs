@@ -58,6 +58,28 @@ public sealed class OrderPersistenceTests(ApiFactory factory)
         (await ReadStatusAsync(order.Id)).ShouldBe(OrderStatus.Placed);
     }
 
+    [Fact]
+    public async Task TryChangeStatusAsync_FromCurrentStatus_ChangesStatus()
+    {
+        var order = await factory.CreateOrderAsync([await factory.CreateProductAsync()]);
+
+        var changed = await TryChangeStatusAsync(order.Id, OrderStatus.Placed, OrderStatus.Confirmed);
+
+        changed.ShouldBeTrue();
+        (await ReadStatusAsync(order.Id)).ShouldBe(OrderStatus.Confirmed);
+    }
+
+    [Fact]
+    public async Task TryChangeStatusAsync_FromAnotherStatus_ReturnsFalseAndKeepsStatus()
+    {
+        var order = await factory.CreateOrderAsync([await factory.CreateProductAsync()]);
+
+        var changed = await TryChangeStatusAsync(order.Id, OrderStatus.Confirmed, OrderStatus.Canceled);
+
+        changed.ShouldBeFalse();
+        (await ReadStatusAsync(order.Id)).ShouldBe(OrderStatus.Placed);
+    }
+
     public static TheoryData<OrderStatus> AllStatuses => new(Enum.GetValues<OrderStatus>());
 
     [Theory]
@@ -132,6 +154,10 @@ public sealed class OrderPersistenceTests(ApiFactory factory)
             ],
             ignoreOrder: true);
     }
+
+    private Task<bool> TryChangeStatusAsync(Guid orderId, OrderStatus from, OrderStatus to) =>
+        factory.WithScopeAsync(services =>
+            services.GetRequiredService<IOrderRepository>().TryChangeStatusAsync(orderId, from, to, TestContext.Current.CancellationToken));
 
     private Task<OrderStatus> ReadStatusAsync(Guid orderId) =>
         factory.WithDbContextAsync(db => db.Orders

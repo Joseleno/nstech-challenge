@@ -40,7 +40,14 @@ internal sealed partial class DatabaseInitializer(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private bool IsEnabled(string key) => bool.TryParse(configuration[key], out var enabled) && enabled;
+    // Missing is off; a value that is not true or false stops the startup instead of turning the step off in silence.
+    private bool IsEnabled(string key) =>
+        configuration[key] switch
+        {
+            null => false,
+            var value when bool.TryParse(value, out var enabled) => enabled,
+            var value => throw new InvalidOperationException($"The setting '{key}' must be true or false, not '{value}'."),
+        };
 
     // ON CONFLICT keeps the seed idempotent, even with several instances starting at once,
     // and never resets stock that orders already changed.

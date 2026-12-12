@@ -33,6 +33,7 @@ services:
       ConnectionStrings__OrderService: Host=db;Port=5432;Database=order_service;Username=postgres;Password=postgres;GSS Encryption Mode=Disable
       Database__MigrateOnStartup: "true"
       Database__SeedDemoData: "true"
+      OpenApi__Enabled: "true"
       # Demonstration value only; override it with JWT_KEY (at least 32 bytes).
       Jwt__SigningKey: ${JWT_KEY:-demo-only-signing-key-change-me-0123456789}
 

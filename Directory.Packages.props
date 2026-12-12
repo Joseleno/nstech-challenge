@@ -7,11 +7,13 @@
 
   <ItemGroup Label="Api">
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Pinned">
-    <!-- CVE-2026-128145, through JwtBearer and Microsoft.IdentityModel 8.x; drop when they bring 10.0.16 or later. -->
+    <!-- GHSA-jhxf-6qff-p2jg (high), reported by the NuGet audit for 10.0.2, which JwtBearer brings through Microsoft.IdentityModel 8.x; drop when they bring 10.0.16 or later. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
