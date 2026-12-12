@@ -35,7 +35,7 @@ flowchart LR
 
 - `Order` nasce só por `Order.Place`, que devolve `Result<Order>`: pelo menos um item, quantidade maior que zero, itens repetidos consolidados, produto existente, mesma moeda e quantidade dentro do estoque lido. O total é calculado pelo agregado.
 - O pedido nasce `Placed`; `Draft` fica na enumeração porque o enunciado o lista.
-- `Confirm()` e `Cancel()` aplicam a máquina de estados; repetir uma operação já feita não muda nada.
+- `Confirm()` e `Cancel()` aplicam a máquina de estados; repetir uma operação já feita não muda nada. A transição devolvida também diz o efeito no estoque: confirmar um pedido `Placed` baixa, cancelar um `Confirmed` devolve, e o handler só executa o que ela indica.
 - `Currency` e `Money` são records imutáveis validados na construção; valor inválido é bug e lança exceção.
 - Erro esperado é `Result` com código e tipo, que uma tabela única na API traduz para 422, 409, 404, 403 ou 401.
 

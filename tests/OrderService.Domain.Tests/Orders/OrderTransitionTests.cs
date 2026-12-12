@@ -77,6 +77,64 @@ public sealed class OrderTransitionTests
         result.Value.ChangesStatus.ShouldBeFalse();
     }
 
+    [Fact]
+    public void Confirm_WhenPlaced_TakesStock()
+    {
+        var order = CreatePlacedOrder();
+
+        var result = order.Confirm();
+
+        result.Value.TakesStock.ShouldBeTrue();
+        result.Value.ReturnsStock.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Confirm_WhenConfirmed_LeavesStockAlone()
+    {
+        var order = CreatePlacedOrder();
+        order.Confirm();
+
+        var result = order.Confirm();
+
+        result.Value.TakesStock.ShouldBeFalse();
+        result.Value.ReturnsStock.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Cancel_WhenPlaced_LeavesStockAlone()
+    {
+        var order = CreatePlacedOrder();
+
+        var result = order.Cancel();
+
+        result.Value.TakesStock.ShouldBeFalse();
+        result.Value.ReturnsStock.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Cancel_WhenConfirmed_ReturnsStock()
+    {
+        var order = CreatePlacedOrder();
+        order.Confirm();
+
+        var result = order.Cancel();
+
+        result.Value.ReturnsStock.ShouldBeTrue();
+        result.Value.TakesStock.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Cancel_WhenCanceled_LeavesStockAlone()
+    {
+        var order = CreatePlacedOrder();
+        order.Cancel();
+
+        var result = order.Cancel();
+
+        result.Value.TakesStock.ShouldBeFalse();
+        result.Value.ReturnsStock.ShouldBeFalse();
+    }
+
     private static Order CreatePlacedOrder()
     {
         var product = Product.Create(Guid.CreateVersion7(), "Product", new Money(10m, Currency.From("BRL")), availableQuantity: 10);

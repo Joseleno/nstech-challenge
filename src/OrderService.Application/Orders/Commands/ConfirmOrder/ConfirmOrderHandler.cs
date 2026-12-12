@@ -67,12 +67,18 @@ public sealed class ConfirmOrderHandler(
                     return Result.Success(false);
                 }
 
-                var missingProduct = await stock.TryDecreaseAsync(order.Items, ct);
+                if (transition.Value.TakesStock)
+                {
+                    var missingProduct = await stock.TryDecreaseAsync(order.Items, ct);
 
-                // The failure rolls back the status change and the items already taken.
-                return missingProduct is null
-                    ? Result.Success(true)
-                    : Result.Failure<bool>(StockErrors.NoLongerAvailable(missingProduct.Value));
+                    // The failure rolls back the status change and the items already taken.
+                    if (missingProduct is not null)
+                    {
+                        return Result.Failure<bool>(StockErrors.NoLongerAvailable(missingProduct.Value));
+                    }
+                }
+
+                return Result.Success(true);
             },
             cancellationToken);
     }
