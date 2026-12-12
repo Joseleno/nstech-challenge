@@ -132,6 +132,51 @@ public sealed class PlaceOrderTests(ApiFactory factory)
         (await response.ReadValidationProblemAsync()).Errors.ShouldContainKey("Items");
     }
 
+    // There is no implicit required rule on the request: the body binder is what keeps a null one out of the action.
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    public async Task Post_WithEmptyOrNullBody_ReturnsBadRequest(string body)
+    {
+        using var client = CustomerClient();
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/orders", content, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Post_WithQuantityAsText_ReturnsBadRequestForTheField()
+    {
+        using var client = CustomerClient();
+        using var content = new StringContent(
+            $$"""{"customerId":"{{_customerId}}","currency":"BRL","items":[{"productId":"{{AnyId}}","quantity":"2"}]}""",
+            Encoding.UTF8,
+            "application/json");
+
+        using var response = await client.PostAsync("/orders", content, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.ReadValidationProblemAsync()).Errors.ShouldContainKey("$.items[0].quantity");
+    }
+
+    // The parser's own message names the request type and the byte position; the client gets a fixed text,
+    // and only for the field: the body was there, so there is no error saying the request is missing.
+    [Fact]
+    public async Task Post_WithValueThatIsNotJsonOfTheFieldType_ReturnsBadRequestOnlyForTheFieldWithoutParserDetails()
+    {
+        using var client = CustomerClient();
+        using var content = new StringContent("""{"customerId":"not-a-guid","currency":"BRL","items":[]}""", Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/orders", content, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var error = (await response.ReadValidationProblemAsync()).Errors.ShouldHaveSingleItem();
+        error.Key.ShouldBe("$.customerId");
+        error.Value.ShouldBe(["The input was not valid."]);
+    }
+
     [Fact]
     public async Task Post_WithEmptyItems_ReturnsEmptyItemsError()
     {

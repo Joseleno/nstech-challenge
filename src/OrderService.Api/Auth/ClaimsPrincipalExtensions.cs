@@ -6,7 +6,8 @@ namespace OrderService.Api.Auth;
 
 internal static class ClaimsPrincipalExtensions
 {
-    // Only tokens this API signed get this far, and their subject is always a Guid.
+    // Token validation refuses a token without one Guid subject and one known role: the parse cannot fail,
+    // and IsInRole looks at a single role.
     public static Requester ToRequester(this ClaimsPrincipal user) =>
         new(Guid.Parse(user.FindFirstValue(TokenClaims.Subject)!, CultureInfo.InvariantCulture), user.IsInRole(Roles.Admin));
 }

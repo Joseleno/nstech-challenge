@@ -43,6 +43,22 @@ internal static class AuthenticationServiceCollectionExtensions
                     // instances, where the 5-minute default would keep an expired token valid for longer.
                     ClockSkew = ClockSkew,
                 };
+
+                // A signed token still needs the two claims the controllers read, one Guid subject and one known
+                // role: without them it gets 401, instead of a 500 for a subject that is not a Guid, or the admin
+                // role found inside an array of roles.
+                bearer.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = context =>
+                    {
+                        if (context.Principal is null || !TokenClaims.HaveOneGuidSubjectAndOneKnownRole(context.Principal))
+                        {
+                            context.Fail("The token must carry one Guid subject and one known role.");
+                        }
+
+                        return Task.CompletedTask;
+                    },
+                };
             });
 
         // Secure by default: a route without [AllowAnonymous] requires a valid token.

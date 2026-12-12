@@ -79,6 +79,31 @@ public sealed class OpenApiTests(ApiFactory factory) : IAsyncDisposable
     }
 
     [Fact]
+    public async Task GetDocument_WhenEnabled_DescribesTheQuantityAsAnIntegerOnly()
+    {
+        using var client = _enabled.CreateClient();
+
+        using var document = await ReadDocumentAsync(client);
+
+        var quantity = document.RootElement.GetProperty("components").GetProperty("schemas")
+            .GetProperty("PlaceOrderItemRequest").GetProperty("properties").GetProperty("quantity");
+        quantity.GetProperty("type").ToString().ShouldBe("integer");
+    }
+
+    [Theory]
+    [InlineData("/auth/token")]
+    [InlineData("/orders")]
+    public async Task GetDocument_WhenEnabled_MarksTheRequestBodyAsRequired(string path)
+    {
+        using var client = _enabled.CreateClient();
+
+        using var document = await ReadDocumentAsync(client);
+
+        var requestBody = document.RootElement.GetProperty("paths").GetProperty(path).GetProperty("post").GetProperty("requestBody");
+        requestBody.GetProperty("required").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task GetSwaggerUi_WhenEnabled_IsServedWithoutAToken()
     {
         using var client = _enabled.CreateClient();

@@ -45,6 +45,19 @@ public sealed class LoggingTests(ApiFactory factory)
         errorLog.TraceId.ShouldNotBeNull().ToHexString().ShouldBe(problem.ShouldNotBeNull().TraceId());
     }
 
+    // A body over the limit is the client's error: logged, but not as an error that would raise an alert.
+    [Fact]
+    public async Task Get_EndpointThatRejectsTheBodyAsTooLarge_LogsTheRejectionAsInformation()
+    {
+        var sink = new CollectingLogSink();
+        await using var app = CreateApp(sink, services => services.AddSingleton<IStartupFilter, ThrowingEndpointStartupFilter>());
+        using var client = app.CreateAuthenticatedClient();
+
+        using var response = await client.GetAsync(ThrowingEndpointStartupFilter.TooLargePath, TestContext.Current.CancellationToken);
+
+        sink.Events.Single(e => e.Exception is BadHttpRequestException).Level.ShouldBe(LogEventLevel.Information);
+    }
+
     private WebApplicationFactory<Program> CreateApp(CollectingLogSink sink, Action<IServiceCollection>? configureServices = null) =>
         factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services =>

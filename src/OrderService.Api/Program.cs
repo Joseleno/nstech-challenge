@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
@@ -35,15 +36,25 @@ builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();
 
 builder.Services.AddControllers(options =>
     {
+        // Every field that is required says so with [Required]. The implicit rule only added "The request field
+        // is required" next to the real error when the body had a value of the wrong type.
+        options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+
         // Ahead of the default enum binder, and still behind the body and header binders.
         var enumBinder = options.ModelBinderProviders.OfType<EnumTypeModelBinderProvider>().Single();
         options.ModelBinderProviders.Insert(options.ModelBinderProviders.IndexOf(enumBinder), new StrictModelBinderProvider());
     })
-    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+    .AddJsonOptions(options =>
+    {
+        ConfigureJson(options.JsonSerializerOptions);
 
-// The OpenAPI document is built from the minimal API JSON options, not the MVC ones above: the same converter
-// makes it describe the status as the text the API returns.
-builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        // The parser's message names the request type and the byte position; the client gets a fixed text for the field.
+        options.AllowInputFormatterExceptionMessages = false;
+    });
+
+// The OpenAPI document is built from the minimal API JSON options, not the MVC ones above: the same settings
+// make it describe the status as text and the numbers as numbers only, as the API reads them.
+builder.Services.ConfigureHttpJsonOptions(options => ConfigureJson(options.SerializerOptions));
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IssueTokenHandler>();
@@ -91,3 +102,11 @@ if (openApiEnabled)
 }
 
 await app.RunAsync();
+
+static void ConfigureJson(JsonSerializerOptions options)
+{
+    options.Converters.Add(new JsonStringEnumConverter());
+
+    // The web defaults also read a number written as a string, so "quantity": "2" would pass as 2.
+    options.NumberHandling = JsonNumberHandling.Strict;
+}
